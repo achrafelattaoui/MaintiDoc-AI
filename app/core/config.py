@@ -1,6 +1,7 @@
 """Application configuration module using pydantic-settings."""
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import computed_field
@@ -21,28 +22,23 @@ class Settings(BaseSettings):
     DEBUG: bool = True
 
     # Application Server
-    API_HOST: str = "0.0.0.0"
+    API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
 
-    # PostgreSQL Database
-    POSTGRES_HOST: str = "localhost"
+    # PostgreSQL with pgvector
+    POSTGRES_HOST: str = "127.0.0.1"
     POSTGRES_PORT: int = 5432
     POSTGRES_DB: str = "maintidoc"
     POSTGRES_USER: str = "maintidoc_user"
     POSTGRES_PASSWORD: str = "maintidoc_password"
 
-    # Qdrant Vector Database
-    QDRANT_HOST: str = "localhost"
-    QDRANT_PORT: int = 6333
-    QDRANT_GRPC_PORT: int = 6334
+    # Embedding Dimensions
+    TEXT_EMBEDDING_DIM: int = 1024
+    VISUAL_EMBEDDING_DIM: int = 512
 
-    # MinIO S3 Object Storage
-    MINIO_ENDPOINT: str = "localhost:9000"
-    MINIO_ACCESS_KEY: str = "minioadmin"
-    MINIO_SECRET_KEY: str = "minioadmin"
-    MINIO_SECURE: bool = False
-    MINIO_BUCKET_DOCS: str = "maintidoc-docs"
-    MINIO_BUCKET_TEMP: str = "maintidoc-temp"
+    # Storage Paths
+    PROCESSED_DATA_DIR: str = "data/processed"
+    IMAGES_DIR: str = "data/processed/images"
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -55,13 +51,14 @@ class Settings(BaseSettings):
 
     @computed_field  # type: ignore[prop-decorator]
     @property
-    def qdrant_url(self) -> str:
-        """Construct Qdrant HTTP base URL."""
-        return f"http://{self.QDRANT_HOST}:{self.QDRANT_PORT}"
+    def images_path(self) -> Path:
+        """Return Path object for extracted images directory."""
+        path = Path(self.IMAGES_DIR)
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
 
 @lru_cache
 def get_settings() -> Settings:
     """Return a cached instance of application settings."""
     return Settings()
-

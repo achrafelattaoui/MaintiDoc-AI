@@ -1,113 +1,95 @@
 # MaintiDoc
 
-Assistant documentaire multimodal et agentique pour la maintenance industrielle (pompes centrifuges et compresseurs d'air).
+Assistant documentaire multimodal et agentique pour la maintenance industrielle (Storage Area Network - SAN).
 
 > [!IMPORTANT]
 > **Avertissement de Sécurité & Responsabilité Opérationnelle :**
 > MaintiDoc est strictement un système d'aide à la consultation documentaire et à la préparation administrative.
-> - Il ne pilote, n'actionne et ne télécommande aucun équipement physique ni automate programmable (PLC / SCADA).
+> - Il ne pilote, n'actionne et ne télécommande aucun équipement physique ni baie de stockage (aucun accès direct aux interfaces de gestion ou contrôleurs).
 > - Il ne garantit en aucun cas l'exactitude des diagnostics ni la complétude des procédures de dépannage proposées.
-> - Il ne remplace ni les habilitations professionnelles, ni les procédures de consignation industrielle (LOTO - *Lockout / Tagout*).
+> - Il ne remplace ni les procédures constructeurs officielles, ni les habilitations professionnelles, ni les protocoles de sécurité.
 > - Seul un technicien humain qualifié et habilité est responsable des décisions et des interventions sur site.
 
 ---
 
-## Architecture du Socle
+## Architecture de Stockage Vectoriel (Étape A)
 
-Le projet s'appuie sur une séparation étanche des responsabilités :
-- **FastAPI (`app/api`)** : Point d'entrée REST pour l'application cliente et la gestion des sessions.
-- **Workflow & Agents (`app/workflow`)** : Orchestration des flux de décision et des garde-fous d'exécution (LangGraph).
-- **RAG & Indexation (`app/rag`)** : Ingestion documentaire, embeddings et recherche multimodale.
-- **Client & Serveur MCP (`app/mcp_client`, `mcp_server`)** : Intégration standardisée avec la GMAO.
-- **Stockage & Persistance** :
-  - **Qdrant** : Base vectorielle avec filtrage par métadonnées RBAC natif (HNSW).
-  - **PostgreSQL 16** : Persistance des checkpoints de sessions et base GMAO simulée.
-  - **MinIO (S3)** : Stockage des documents sources PDF et des figures extraites.
+Le stockage local du prototype legacy a été industrialisé vers **PostgreSQL 16 + pgvector** :
+- **Base relationnelle et vectorielle (`maintidoc`)** :
+  - `documents` : Registre des manuels avec empreinte `content_hash` et étiquettes de contrôle d'accès GIN (`access_groups`).
+  - `text_chunks` : Chunks de texte et tableaux avec embeddings denses BGE-M3 (dimension 1024) et index HNSW cosine.
+  - `image_items` : Schémas et figures (sauvegardés sur disque dans `data/processed/images/`) avec embeddings CLIP ViT-B/32 (dimension 512) et index HNSW cosine.
+- **Pré-filtrage RBAC strict en SQL** : Les requêtes vectorielles appliquent la clause `d.access_groups && %(user_groups)s` au niveau de la requête SQL avant le calcul de distance, garantissant une étanchéité totale.
+- **Fusion RRF (Reciprocal Rank Fusion)** : Fusion au niveau des pages avec $k=60$ combinant les résultats textuels et visuels.
+- **Traçabilité et provenance** : Chaque élément de preuve restitué contient sa référence formelle `(document_id, version, page, element_id)`.
 
 ---
 
 ## Prérequis
 
-- **Python** : Version 3.11 ou supérieure recommandée.
+- **Python** : Version 3.11 (`>=3.11,<3.13`).
 - **Gestionnaire d'environnement** : [`uv`](https://docs.astral.sh/uv/) (v0.5+).
-- **Conteneurisation** : [Docker](https://www.docker.com/) et Docker Compose v2.
+- **Conteneurisation** : Docker et Docker Compose.
 
 ---
 
 ## Guide de Démarrage Rapide
 
-### 1. Cloner le dépôt et configurer l'environnement
+### 1. Configuration de l'environnement
 
 ```bash
-# Copier le fichier d'environnement d'exemple
+# Copier le fichier d'exemple (identifiants factices CHANGE_ME)
 cp .env.example .env
-```
 
-### 2. Installer les dépendances avec `uv`
-
-```bash
-# Installation de l'environnement virtuel et des dépendances figées
+# Installer les dépendances figées
 uv sync --all-extras
 ```
 
-### 3. Démarrer les services d'infrastructure
+### 2. Démarrage de PostgreSQL avec pgvector
 
 ```bash
-# Démarrage de Qdrant, PostgreSQL et MinIO en arrière-plan
+# Démarrer le conteneur PostgreSQL 16 (image épinglée pgvector/pgvector:0.7.4-pg16)
 docker compose up -d
 
-# Vérifier l'état de santé des conteneurs
+# Vérifier l'état de santé du conteneur (doit être healthy sur 127.0.0.1:5432)
 docker compose ps
 ```
 
-Services exposés en local :
-- **Qdrant Vector DB** : `http://localhost:6333/dashboard`
-- **PostgreSQL 16** : `localhost:5432` (base `maintidoc`)
-- **MinIO S3 Console** : `http://localhost:9001` (login/mdp par défaut : `minioadmin` / `minioadmin`)
-
-### 4. Vérifier la conformité du corpus documentaire
-
-Le script valide la cohérence entre le fichier de métadonnées (`data/metadata.csv`) et la présence physique des PDF dans les répertoires de familles (`data/raw/pompes/` et `data/raw/compresseurs/`) :
+### 3. Ingestion du corpus documentaire (Idempotente)
 
 ```bash
-uv run python scripts/check_corpus.py
+# Ingestion du manuel SAN (exécute automatiquement les migrations db/migrations/001_initial_schema.sql)
+uv run python scripts/ingest_corpus.py
+
+# Relancer la commande pour vérifier l'idempotence (aucun doublon) :
+uv run python scripts/ingest_corpus.py
+# -> Affiche : [IDEMPOTENT] Document 'SAN-MAN-001' is already up-to-date.
 ```
 
-### 5. Exécuter la suite de tests unitaires et le linter
+### 4. Rapport de comparaison avec le prototype legacy
+
+Exécute les 10 questions de référence sur le prototype legacy et la nouvelle base pgvector pour évaluer le taux de concordance :
 
 ```bash
-# Lancer les tests unitaires
+uv run python scripts/compare_with_legacy.py
+```
+
+### 5. Exécution des tests automatisés
+
+```bash
+# Tests unitaires purs (sans dépendance à Docker)
+uv run pytest -m "not integration"
+
+# Suite complète incluant le test d'intégration pgvector en direct
 uv run pytest
 
-# Linter et formater le code avec Ruff
+# Linter et formatage du code
 uv run ruff check .
-uv run ruff format --check .
 ```
 
----
+### 6. Interface Streamlit
 
-## Structure du Dépôt
-
-```text
-maintidoc/
-├── app/
-│   ├── api/             # Routes FastAPI
-│   ├── core/            # Configuration pydantic-settings
-│   ├── mcp_client/      # Connecteur client MCP
-│   ├── rag/             # Indexation et recherche vectorielle
-│   └── workflow/        # Logique de décision et graphe d'états
-├── data/
-│   ├── raw/             # Manuels d'origine (pompes / compresseurs)
-│   ├── processed/       # Chunks et figures extraites
-│   └── metadata.csv     # Registre d'indexation du corpus
-├── docs/                # Dossier d'architecture et de gouvernance (ADR, risques, flux)
-├── eval/                # Datasets de test et métriques d'évaluation
-├── mcp_server/          # Serveur MCP (simulation de GMAO)
-├── prompts/             # Gabarits de prompts système et d'ancrage
-├── scripts/             # Utilitaires d'administration (check_corpus)
-├── tests/               # Suite de tests automatisés pytest
-├── docker-compose.yml   # Définition des conteneurs d'infrastructure
-├── pyproject.toml       # Déclaration des dépendances et outils
-└── README.md
+```bash
+# Lancement de l'interface Streamlit (connectée à PostgreSQL + pgvector)
+uv run streamlit run legacy/app.py
 ```
-

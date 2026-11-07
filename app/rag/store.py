@@ -1,0 +1,268 @@
+"""PostgreSQL and PGVector storage operations for documents, text chunks, and visual items."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import psycopg
+from pgvector.psycopg import register_vector
+from psycopg.rows import dict_row
+
+from app.core.config import Settings, get_settings
+
+
+class PgVectorStore:
+    """Storage client managing documents, embeddings, and vector similarity search."""
+
+    def __init__(self, settings: Settings | None = None) -> None:
+        self.settings = settings or get_settings()
+
+    def get_connection(self, register_vec: bool = True) -> psycopg.Connection:
+        """Create and return a new PostgreSQL connection with vector type registered."""
+        conn = psycopg.connect(self.settings.postgres_dsn, row_factory=dict_row)
+        if register_vec:
+            try:
+                register_vector(conn)
+            except Exception:
+                # Vector type might not yet exist prior to running migrations
+                pass
+        return conn
+
+    def apply_migrations(self, migrations_dir: Path | str = "db/migrations") -> list[str]:
+        """Apply all SQL migration files in alphanumeric order."""
+        mig_path = Path(migrations_dir)
+        applied: list[str] = []
+        if not mig_path.exists():
+            return applied
+
+        sql_files = sorted(mig_path.glob("*.sql"))
+        with self.get_connection(register_vec=False) as conn:
+            with conn.cursor() as cur:
+                cur.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+                cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS schema_migrations (
+                        version VARCHAR(255) PRIMARY KEY,
+                        applied_at TIMESTAMPTZ DEFAULT NOW()
+                    );
+                    """
+                )
+                cur.execute("SELECT version FROM schema_migrations;")
+                already_applied = {row["version"] for row in cur.fetchall()}
+
+                for sql_file in sql_files:
+                    if sql_file.name not in already_applied:
+                        sql_content = sql_file.read_text(encoding="utf-8")
+                        cur.execute(sql_content)
+                        cur.execute(
+                            "INSERT INTO schema_migrations (version) VALUES (%s);",
+                            (sql_file.name,),
+                        )
+                        applied.append(sql_file.name)
+            conn.commit()
+        return applied
+
+    def check_document_status(self, document_id: str, content_hash: str) -> str:
+        """Check if document already exists and whether its content has changed.
+
+        Returns:
+            'UNCHANGED' if document exists with identical hash.
+            'UPDATE_REQUIRED' if document exists but hash or version changed.
+            'NEW' if document does not exist.
+        """
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    "SELECT content_hash, version FROM documents WHERE document_id = %s;",
+                    (document_id,),
+                )
+                row = cur.fetchone()
+                if not row:
+                    return "NEW"
+                if row["content_hash"] == content_hash:
+                    return "UNCHANGED"
+                return "UPDATE_REQUIRED"
+
+    def upsert_document(
+        self,
+        document: dict[str, Any],
+        text_chunks: list[dict[str, Any]],
+        image_items: list[dict[str, Any]],
+    ) -> str:
+        """Idempotently insert or update a document and its associated chunks and images.
+
+        Returns:
+            Status of the operation: 'UNCHANGED', 'CREATED', or 'UPDATED'.
+        """
+        doc_id = document["document_id"]
+        content_hash = document["content_hash"]
+        status = self.check_document_status(doc_id, content_hash)
+
+        if status == "UNCHANGED":
+            return "UNCHANGED"
+
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                # If updating, clean previous records in cascade
+                if status == "UPDATE_REQUIRED":
+                    cur.execute("DELETE FROM documents WHERE document_id = %s;", (doc_id,))
+
+                # Insert document record
+                cur.execute(
+                    """
+                    INSERT INTO documents (
+                        document_id, title, version, equipment_family,
+                        content_hash, access_groups, license
+                    ) VALUES (
+                        %(document_id)s, %(title)s, %(version)s, %(equipment_family)s,
+                        %(content_hash)s, %(access_groups)s, %(license)s
+                    );
+                    """,
+                    document,
+                )
+
+                # Insert text chunks
+                for chunk in text_chunks:
+                    cur.execute(
+                        """
+                        INSERT INTO text_chunks (
+                            document_id, page, element_id, element_type,
+                            content, embedding, metadata
+                        ) VALUES (
+                            %(document_id)s, %(page)s, %(element_id)s, %(element_type)s,
+                            %(content)s, %(embedding)s, %(metadata)s
+                        );
+                        """,
+                        {
+                            "document_id": doc_id,
+                            "page": chunk["page"],
+                            "element_id": chunk["element_id"],
+                            "element_type": chunk.get("element_type", "paragraph"),
+                            "content": chunk["content"],
+                            "embedding": chunk.get("embedding"),
+                            "metadata": json.dumps(chunk.get("metadata", {})),
+                        },
+                    )
+
+                # Insert image items
+                for img in image_items:
+                    cur.execute(
+                        """
+                        INSERT INTO image_items (
+                            document_id, page, element_id, element_type,
+                            image_path, ocr_text, embedding, metadata
+                        ) VALUES (
+                            %(document_id)s, %(page)s, %(element_id)s, %(element_type)s,
+                            %(image_path)s, %(ocr_text)s, %(embedding)s, %(metadata)s
+                        );
+                        """,
+                        {
+                            "document_id": doc_id,
+                            "page": img["page"],
+                            "element_id": img["element_id"],
+                            "element_type": img.get("element_type", "figure"),
+                            "image_path": str(img["image_path"]),
+                            "ocr_text": img.get("ocr_text", ""),
+                            "embedding": img.get("embedding"),
+                            "metadata": json.dumps(img.get("metadata", {})),
+                        },
+                    )
+
+            conn.commit()
+
+        return "UPDATED" if status == "UPDATE_REQUIRED" else "CREATED"
+
+    def search_text_chunks(
+        self,
+        query_vector: list[float],
+        user_groups: list[str],
+        top_k: int = 8,
+    ) -> list[dict[str, Any]]:
+        """Search text chunks by cosine similarity with strict RBAC pre-filtering in SQL."""
+        if not user_groups:
+            return []
+
+        sql = """
+            SELECT
+                c.id,
+                c.document_id,
+                d.version,
+                c.page,
+                c.element_id,
+                c.element_type,
+                c.content,
+                1 - (c.embedding <=> %(query_vector)s::vector) AS score,
+                c.metadata
+            FROM text_chunks c
+            JOIN documents d ON c.document_id = d.document_id
+            WHERE d.access_groups && %(user_groups)s::text[]
+            ORDER BY c.embedding <=> %(query_vector)s::vector ASC
+            LIMIT %(top_k)s;
+        """
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql,
+                    {
+                        "query_vector": query_vector,
+                        "user_groups": user_groups,
+                        "top_k": top_k,
+                    },
+                )
+                rows = cur.fetchall()
+                results = []
+                for rank, row in enumerate(rows, 1):
+                    res = dict(row)
+                    res["rank"] = rank
+                    res["score"] = float(res["score"]) if res["score"] is not None else 0.0
+                    results.append(res)
+                return results
+
+    def search_image_items(
+        self,
+        query_vector: list[float],
+        user_groups: list[str],
+        top_k: int = 6,
+    ) -> list[dict[str, Any]]:
+        """Search visual items by cosine similarity with strict RBAC pre-filtering in SQL."""
+        if not user_groups:
+            return []
+
+        sql = """
+            SELECT
+                i.id,
+                i.document_id,
+                d.version,
+                i.page,
+                i.element_id,
+                i.element_type,
+                i.image_path,
+                i.ocr_text,
+                1 - (i.embedding <=> %(query_vector)s::vector) AS score,
+                i.metadata
+            FROM image_items i
+            JOIN documents d ON i.document_id = d.document_id
+            WHERE d.access_groups && %(user_groups)s::text[]
+            ORDER BY i.embedding <=> %(query_vector)s::vector ASC
+            LIMIT %(top_k)s;
+        """
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql,
+                    {
+                        "query_vector": query_vector,
+                        "user_groups": user_groups,
+                        "top_k": top_k,
+                    },
+                )
+                rows = cur.fetchall()
+                results = []
+                for rank, row in enumerate(rows, 1):
+                    res = dict(row)
+                    res["rank"] = rank
+                    res["score"] = float(res["score"]) if res["score"] is not None else 0.0
+                    results.append(res)
+                return results
