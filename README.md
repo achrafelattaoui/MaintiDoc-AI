@@ -74,12 +74,15 @@ docker compose ps
 ### 3. Ingestion du corpus documentaire (Idempotente)
 
 ```bash
-# Ingestion du manuel SAN (applique les migrations 001, 002, 003)
+# Ingestion du manuel SAN (applique les migrations 001 à 004 et vérifie les modèles réels)
 uv run python scripts/ingest_corpus.py
+
+# Ré-ingestion forcée (par exemple lors d'un changement de modèle ou de révision) :
+uv run python scripts/ingest_corpus.py --force
 
 # Relancer pour vérifier l'idempotence :
 uv run python scripts/ingest_corpus.py
-# -> Affiche : [IDEMPOTENT] Document 'SAN-MAN-001' is already up-to-date.
+# -> Affiche : Processing document 'SAN-MAN-001': (status: UNCHANGED). No re-ingestion needed.
 ```
 
 ### 4. Rapport de comparaison avec le prototype legacy
