@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from app.rag.embeddings import get_text_embedder, get_visual_embedder
+from app.rag.reranker import get_reranker
 from app.rag.search import HybridRrfSearcher, compute_rrf
 from app.rag.store import PgVectorStore
 
@@ -182,19 +183,43 @@ class LegacyRetriever:
 def run_comparison(
     legacy_dir: Path,
     user_groups: list[str],
+    use_mock: bool = False,
 ) -> dict[str, Any]:
     """Execute reference queries on both legacy and PGVector backends and compare outputs."""
     legacy = LegacyRetriever(legacy_dir)
     store = PgVectorStore()
-    searcher = HybridRrfSearcher(store=store)
 
-    text_emb = get_text_embedder()
-    vis_emb = get_visual_embedder()
+    text_emb = get_text_embedder(mock=use_mock)
+    vis_emb = get_visual_embedder(mock=use_mock)
+    reranker = get_reranker(force_mock=use_mock)
+
+    searcher = HybridRrfSearcher(
+        store=store,
+        text_embedder=text_emb,
+        visual_embedder=vis_emb,
+        reranker=None,
+    )
 
     report: list[dict[str, Any]] = []
 
     print("=" * 80)
     print("        MaintiDoc : Rapport de Comparaison Legacy vs PGVector")
+    print("=" * 80)
+    print(
+        f"[MODELES REELS ACTIFS]\n"
+        f"  - Dense Texte : {text_emb.model_name} (rev: {text_emb.model_version})\n"
+        f"  - Visuel CLIP : {vis_emb.model_name} (rev: {vis_emb.model_version})\n"
+        f"  - Reranker    : {reranker.model_name} (rev: {reranker.model_version})\n"
+        f"[SOURCE LEGACY]\n"
+        "  - Vecteurs texte  : LUS depuis "
+        "'legacy/indices/llamaindex_text/"
+        "default__vector_store.json'\n"
+        "  - Vecteurs visuel : LUS depuis "
+        f"'legacy/indices/clip_schemas.npz' "
+        f"({len(legacy.image_meta)} figures)\n"
+        f"[SOURCE PGVECTOR]\n"
+        f"  - Base PostgreSQL 16 + pgvector (avec vérification de compatibilité des révisions)"
+    )
     print("=" * 80)
 
     for item in REFERENCE_QUESTIONS:
@@ -231,6 +256,12 @@ def run_comparison(
         jaccard = len(set_leg & set_pg) / len(set_leg | set_pg) if (set_leg | set_pg) else 1.0
         top1_match = (leg_top1 == pg_top1) if (leg_top1 and pg_top1) else False
 
+        # Extract representative raw scores for display
+        pg_top_text = pg_res["text_hits"][0] if pg_res["text_hits"] else {}
+        pg_top_vis = pg_res["visual_hits"][0] if pg_res["visual_hits"] else {}
+        raw_text_score = pg_top_text.get("score", 0.0)
+        raw_vis_score = pg_top_vis.get("score", 0.0)
+
         discrepancies = []
         if not top1_match:
             discrepancies.append(f"Top-1 différent: Legacy=P{leg_top1} vs PGVector=P{pg_top1}")
@@ -246,14 +277,19 @@ def run_comparison(
                 "pgvector_pages": pg_pages,
                 "top1_match": top1_match,
                 "jaccard_overlap": round(jaccard, 3),
+                "raw_text_score": round(raw_text_score, 4),
+                "raw_vis_score": round(raw_vis_score, 4),
                 "discrepancies": discrepancies,
             }
         )
 
         match_sym = "OK" if top1_match else "ECART"
         print(
-            f"[{qid}] {match_sym} | Top-1 (Leg: P{leg_top1} / PG: P{pg_top1}) | "
-            f"Jaccard: {jaccard:.2f}"
+            f"[{qid}] {match_sym} | "
+            f"Top-1 (Leg: P{leg_top1} / PG: P{pg_top1}) | "
+            f"Jaccard: {jaccard:.2f} | "
+            f"Scores bruts: txt={raw_text_score:.4f}, "
+            f"vis={raw_vis_score:.4f}"
         )
         print(f"     Q: {q_fr[:70]}...")
         if discrepancies:
@@ -293,11 +329,16 @@ def main() -> None:
         default="techniciens_stockage,responsables",
         help="Access groups for user session",
     )
+    parser.add_argument(
+        "--mock",
+        action="store_true",
+        help="Use mock embeddings (for testing only)",
+    )
     args = parser.parse_args()
 
     user_groups = [g.strip() for g in args.groups.split(",") if g.strip()]
     try:
-        run_comparison(legacy_dir=args.legacy_dir, user_groups=user_groups)
+        run_comparison(legacy_dir=args.legacy_dir, user_groups=user_groups, use_mock=args.mock)
     except Exception as exc:
         print(f"[ERROR] Comparison failed: {type(exc).__name__}: {exc}")
         sys.exit(1)

@@ -137,6 +137,19 @@ class HybridRrfSearcher:
         if weights:
             cfg_weights.update(weights)
 
+        # Verify active embedders match the database indexed vectors
+        if search_mode in ("dense_only", "hybrid"):
+            self.store.verify_embeddings_compatibility(
+                active_text_model=self.text_embedder.model_name,
+                active_text_version=self.text_embedder.model_version,
+                active_visual_model=self.visual_embedder.model_name
+                if (visual_query and visual_query.strip())
+                else None,
+                active_visual_version=self.visual_embedder.model_version
+                if (visual_query and visual_query.strip())
+                else None,
+            )
+
         dense_hits: list[dict[str, Any]] = []
         lexical_hits: list[dict[str, Any]] = []
         visual_hits: list[dict[str, Any]] = []

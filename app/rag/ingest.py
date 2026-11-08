@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import io
+import json
 import re
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,23 @@ import pymupdf
 from PIL import Image
 
 from app.core.config import get_settings
+
+EXTRACTION_CONFIG: dict[str, Any] = {
+    "extraction_version": "2.0.0",
+    "min_image_width": 120,
+    "min_image_height": 85,
+    "decorative_aspect_ratio_threshold": 3.0,
+    "filter_cover_page_banner": True,
+}
+
+
+def compute_ingest_config_hash(extra_params: dict[str, Any] | None = None) -> str:
+    """Compute deterministic SHA-256 hash of ingestion configuration parameters."""
+    cfg = dict(EXTRACTION_CONFIG)
+    if extra_params:
+        cfg.update(extra_params)
+    serialized = json.dumps(cfg, sort_keys=True)
+    return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
 
 
 def compute_sha256(data: bytes) -> str:
@@ -44,6 +62,7 @@ class DocumentExtractor:
 
         raw_bytes = path.read_bytes()
         content_hash = compute_sha256(raw_bytes)
+        config_hash = compute_ingest_config_hash()
 
         doc_record = {
             "document_id": document_id,
@@ -53,6 +72,7 @@ class DocumentExtractor:
             "content_hash": content_hash,
             "access_groups": access_groups,
             "license": license_name,
+            "ingest_config_hash": config_hash,
         }
 
         doc = pymupdf.open(stream=raw_bytes, filetype="pdf")

@@ -64,32 +64,137 @@ class PgVectorStore:
             conn.commit()
         return applied
 
-    def check_document_status(self, document_id: str, content_hash: str) -> str:
-        """Check if document already exists and whether its content has changed.
+    def check_document_status(
+        self,
+        document_id: str,
+        content_hash: str,
+        text_model: str | None = None,
+        text_version: str | None = None,
+        visual_model: str | None = None,
+        visual_version: str | None = None,
+        ingest_config_hash: str | None = None,
+    ) -> str:
+        """Check if document already exists and whether its content or embedding models changed.
+
+        Any existing row where embedding_text_model is NULL is treated as OBSOLETE,
+        triggering 'UPDATE_REQUIRED'.
 
         Returns:
-            'UNCHANGED' if document exists with identical hash.
-            'UPDATE_REQUIRED' if document exists but hash or version changed.
+            'UNCHANGED' if document exists with identical content, models, and config.
+            'UPDATE_REQUIRED' if document exists but is obsolete or models/config changed.
             'NEW' if document does not exist.
         """
         with self.get_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
-                    "SELECT content_hash, version FROM documents WHERE document_id = %s;",
+                    """
+                    SELECT content_hash, version,
+                           embedding_text_model, embedding_text_version,
+                           embedding_visual_model, embedding_visual_version,
+                           ingest_config_hash
+                    FROM documents
+                    WHERE document_id = %s;
+                    """,
                     (document_id,),
                 )
                 row = cur.fetchone()
                 if not row:
                     return "NEW"
-                if row["content_hash"] == content_hash:
-                    return "UNCHANGED"
-                return "UPDATE_REQUIRED"
+
+                # If legacy row with NULL embedding tracking, it is obsolete
+                if (
+                    row.get("embedding_text_model") is None
+                    or row.get("embedding_visual_model") is None
+                    or row.get("ingest_config_hash") is None
+                ):
+                    return "UPDATE_REQUIRED"
+
+                # Check content hash
+                if row["content_hash"] != content_hash:
+                    return "UPDATE_REQUIRED"
+
+                # Check ingest config hash
+                if ingest_config_hash and row.get("ingest_config_hash") != ingest_config_hash:
+                    return "UPDATE_REQUIRED"
+
+                # Check models and versions if provided
+                if text_model and row.get("embedding_text_model") != text_model:
+                    return "UPDATE_REQUIRED"
+                if text_version and row.get("embedding_text_version") != text_version:
+                    return "UPDATE_REQUIRED"
+                if visual_model and row.get("embedding_visual_model") != visual_model:
+                    return "UPDATE_REQUIRED"
+                if visual_version and row.get("embedding_visual_version") != visual_version:
+                    return "UPDATE_REQUIRED"
+
+                return "UNCHANGED"
+
+    def verify_embeddings_compatibility(
+        self,
+        active_text_model: str,
+        active_text_version: str,
+        active_visual_model: str | None = None,
+        active_visual_version: str | None = None,
+    ) -> None:
+        """Verify that indexed documents match the active embedder models and versions.
+
+        Raises:
+            RuntimeError: If indexed documents use different models or versions,
+            or if obsolete documents with NULL embedding tracking are detected.
+        """
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT document_id, embedding_text_model, embedding_text_version,
+                           embedding_visual_model, embedding_visual_version
+                    FROM documents;
+                    """
+                )
+                rows = cur.fetchall()
+                if not rows:
+                    return  # No indexed documents yet
+
+                for r in rows:
+                    doc_id = r["document_id"]
+                    doc_tm = r.get("embedding_text_model")
+                    doc_tv = r.get("embedding_text_version")
+                    doc_vm = r.get("embedding_visual_model")
+                    doc_vv = r.get("embedding_visual_version")
+
+                    if doc_tm is None or doc_vm is None:
+                        raise RuntimeError(
+                            f"Document '{doc_id}' was indexed with legacy/obsolete embeddings "
+                            "(embedding_text_model is NULL). Re-ingestion is required. "
+                            "Run 'uv run python scripts/ingest_corpus.py --force'."
+                        )
+
+                    if doc_tm != active_text_model or doc_tv != active_text_version:
+                        raise RuntimeError(
+                            f"Model mismatch for document '{doc_id}': indexed with text model "
+                            f"'{doc_tm}' (rev: {doc_tv}), but active searcher is using "
+                            f"'{active_text_model}' (rev: {active_text_version}). "
+                            "Re-ingestion is required: run "
+                            "'uv run python scripts/ingest_corpus.py --force'."
+                        )
+
+                    if active_visual_model and (
+                        doc_vm != active_visual_model or doc_vv != active_visual_version
+                    ):
+                        raise RuntimeError(
+                            f"Model mismatch for document '{doc_id}': indexed with visual model "
+                            f"'{doc_vm}' (rev: {doc_vv}), but active searcher is using "
+                            f"'{active_visual_model}' (rev: {active_visual_version}). "
+                            "Re-ingestion is required: run "
+                            "'uv run python scripts/ingest_corpus.py --force'."
+                        )
 
     def upsert_document(
         self,
         document: dict[str, Any],
         text_chunks: list[dict[str, Any]],
         image_items: list[dict[str, Any]],
+        force: bool = False,
     ) -> str:
         """Idempotently insert or update a document and its associated chunks and images.
 
@@ -98,29 +203,60 @@ class PgVectorStore:
         """
         doc_id = document["document_id"]
         content_hash = document["content_hash"]
-        status = self.check_document_status(doc_id, content_hash)
+        status = (
+            "UPDATE_REQUIRED"
+            if force
+            else self.check_document_status(
+                document_id=doc_id,
+                content_hash=content_hash,
+                text_model=document.get("embedding_text_model"),
+                text_version=document.get("embedding_text_version"),
+                visual_model=document.get("embedding_visual_model"),
+                visual_version=document.get("embedding_visual_version"),
+                ingest_config_hash=document.get("ingest_config_hash"),
+            )
+        )
 
         if status == "UNCHANGED":
             return "UNCHANGED"
 
         with self.get_connection() as conn:
             with conn.cursor() as cur:
-                # If updating, clean previous records in cascade
+                # If updating or forced, clean previous records in cascade
                 if status == "UPDATE_REQUIRED":
                     cur.execute("DELETE FROM documents WHERE document_id = %s;", (doc_id,))
 
-                # Insert document record
+                # Insert document record with model and config tracking
                 cur.execute(
                     """
                     INSERT INTO documents (
                         document_id, title, version, equipment_family,
-                        content_hash, access_groups, license
+                        content_hash, access_groups, license,
+                        embedding_text_model, embedding_text_version,
+                        embedding_visual_model, embedding_visual_version,
+                        ingest_config_hash
                     ) VALUES (
                         %(document_id)s, %(title)s, %(version)s, %(equipment_family)s,
-                        %(content_hash)s, %(access_groups)s, %(license)s
+                        %(content_hash)s, %(access_groups)s, %(license)s,
+                        %(embedding_text_model)s, %(embedding_text_version)s,
+                        %(embedding_visual_model)s, %(embedding_visual_version)s,
+                        %(ingest_config_hash)s
                     );
                     """,
-                    document,
+                    {
+                        "document_id": document["document_id"],
+                        "title": document["title"],
+                        "version": document["version"],
+                        "equipment_family": document["equipment_family"],
+                        "content_hash": document["content_hash"],
+                        "access_groups": document["access_groups"],
+                        "license": document["license"],
+                        "embedding_text_model": document.get("embedding_text_model"),
+                        "embedding_text_version": document.get("embedding_text_version"),
+                        "embedding_visual_model": document.get("embedding_visual_model"),
+                        "embedding_visual_version": document.get("embedding_visual_version"),
+                        "ingest_config_hash": document.get("ingest_config_hash"),
+                    },
                 )
 
                 # Insert text chunks with denormalized access_groups

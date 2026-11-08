@@ -131,7 +131,11 @@ class BgeReranker:
         try:
             from sentence_transformers import CrossEncoder
 
+            from app.rag.embeddings import resolve_huggingface_revision
+
             self._model = CrossEncoder(model_name, max_length=512)
+            inner_model = getattr(self._model, "model", self._model)
+            self._model_version = resolve_huggingface_revision(inner_model, self._model_name)
         except Exception as exc:
             # Check alternative: FlagEmbedding
             try:
@@ -204,3 +208,4 @@ def get_reranker(
     if force_mock:
         return MockReranker()
     return BgeReranker(model_name=model_name)
+

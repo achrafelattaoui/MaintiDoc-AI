@@ -153,7 +153,15 @@ def test_ingest_idempotency_status() -> None:
     )
 
     assert status == "UNCHANGED"
-    mock_store.check_document_status.assert_called_once_with("DOC-01", "abc123hash")
+    mock_store.check_document_status.assert_called_once_with(
+        document_id="DOC-01",
+        content_hash="abc123hash",
+        text_model=None,
+        text_version=None,
+        visual_model=None,
+        visual_version=None,
+        ingest_config_hash=None,
+    )
 
 
 # ---------------------------------------------------------------------------

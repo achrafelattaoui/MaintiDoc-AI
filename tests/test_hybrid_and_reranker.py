@@ -115,10 +115,16 @@ def test_mock_reranker_token_overlap_and_acronyms() -> None:
     assert reranked[0]["rerank_score"] > reranked[1]["rerank_score"]
 
 
-def test_bge_reranker_raises_error_without_silent_mock() -> None:
+def test_bge_reranker_raises_error_without_silent_mock(monkeypatch: pytest.MonkeyPatch) -> None:
     """Test that BgeReranker refuses silent fallback outside explicit force_mock."""
-    # When instantiated with a non-existent model or in an environment without torch,
-    # it must raise RuntimeError explicitly.
+    import sentence_transformers
+
+    def fake_cross_encoder_fail(*args: Any, **kwargs: Any) -> Any:
+        raise OSError("Simulated model loading error: repo not found")
+
+    monkeypatch.setattr(sentence_transformers, "CrossEncoder", fake_cross_encoder_fail)
+
+    # When CrossEncoder fails to load, it must raise RuntimeError explicitly.
     with pytest.raises(RuntimeError) as exc_info:
         BgeReranker(model_name="non_existent/fake-bge-model-404")
     assert "Silent mock fallback is strictly forbidden" in str(exc_info.value)

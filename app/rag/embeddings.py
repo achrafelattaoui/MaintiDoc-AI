@@ -1,19 +1,72 @@
-"""Embedding providers for text (BGE-M3) and visual items (CLIP ViT-B-32)."""
+"""Embedding providers for text (BGE-M3) and visual items (CLIP ViT-B-32).
+
+Strictly enforces zero silent mock fallbacks:
+Outside unit tests requesting mock=True, missing libraries or failed weight
+loading raise explicit RuntimeErrors. Exact Hugging Face model revisions are tracked.
+"""
 
 from __future__ import annotations
 
 import hashlib
 import io
 from pathlib import Path
-from typing import Protocol
+from typing import Any, Protocol, runtime_checkable
 
 from PIL import Image
 
 from app.core.config import get_settings
 
 
+def resolve_huggingface_revision(model_obj: Any, model_name: str) -> str:
+    """Extract exact commit hash or revision identifier of a loaded HuggingFace model."""
+    # 1. Inspect Hugging Face config._commit_hash
+    config = getattr(model_obj, "config", None)
+    if config is None and hasattr(model_obj, "_first_module"):
+        try:
+            first_module = model_obj._first_module()
+            auto_model = getattr(first_module, "auto_model", None)
+            config = getattr(auto_model, "config", None)
+        except Exception:
+            pass
+
+    if config and getattr(config, "_commit_hash", None):
+        return str(config._commit_hash)
+
+    # 2. Try huggingface_hub model_info (cached or online metadata)
+    try:
+        from huggingface_hub import model_info
+
+        info = model_info(model_name)
+        if getattr(info, "sha", None):
+            return str(info.sha)
+    except Exception:
+        pass
+
+    # 3. Fallback to model directory snapshot folder name if available
+    try:
+        for mod in getattr(model_obj, "_modules", {}).values():
+            mdir = getattr(mod, "model_dir", None)
+            if mdir and Path(mdir).is_dir():
+                return Path(mdir).name
+    except Exception:
+        pass
+
+    return "main"
+
+
+@runtime_checkable
 class TextEmbedderProtocol(Protocol):
     """Protocol for text embedding generation."""
+
+    @property
+    def model_name(self) -> str:
+        """Name or Hugging Face repository ID of the model."""
+        ...
+
+    @property
+    def model_version(self) -> str:
+        """Exact commit hash or version identifier of the model."""
+        ...
 
     def embed_text(self, text: str) -> list[float]:
         """Generate a dense embedding vector for a single text."""
@@ -24,8 +77,19 @@ class TextEmbedderProtocol(Protocol):
         ...
 
 
+@runtime_checkable
 class VisualEmbedderProtocol(Protocol):
     """Protocol for visual and cross-modal embedding generation."""
+
+    @property
+    def model_name(self) -> str:
+        """Name or Hugging Face repository ID of the model."""
+        ...
+
+    @property
+    def model_version(self) -> str:
+        """Exact commit hash or version identifier of the model."""
+        ...
 
     def embed_image(self, image_data: bytes | Path | str) -> list[float]:
         """Generate an embedding vector for an image."""
@@ -37,10 +101,20 @@ class VisualEmbedderProtocol(Protocol):
 
 
 class MockTextEmbedder:
-    """Deterministic hash-based text embedder for fast unit testing without models."""
+    """Deterministic hash-based text embedder for fast offline unit testing."""
 
     def __init__(self, dim: int | None = None) -> None:
         self.dim = dim or get_settings().TEXT_EMBEDDING_DIM
+        self._model_name = "MockTextEmbedder"
+        self._model_version = "mock-1.0"
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def model_version(self) -> str:
+        return self._model_version
 
     def embed_text(self, text: str) -> list[float]:
         digest = hashlib.sha256(text.encode("utf-8")).digest()
@@ -56,10 +130,20 @@ class MockTextEmbedder:
 
 
 class MockVisualEmbedder:
-    """Deterministic hash-based visual embedder for fast unit testing without models."""
+    """Deterministic hash-based visual embedder for fast offline unit testing."""
 
     def __init__(self, dim: int | None = None) -> None:
         self.dim = dim or get_settings().VISUAL_EMBEDDING_DIM
+        self._model_name = "MockVisualEmbedder"
+        self._model_version = "mock-1.0"
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def model_version(self) -> str:
+        return self._model_version
 
     def embed_image(self, image_data: bytes | Path | str) -> list[float]:
         if isinstance(image_data, (str, Path)):
@@ -85,99 +169,121 @@ class MockVisualEmbedder:
 
 
 class BgeM3TextEmbedder:
-    """BGE-M3 text embedder loading sentence-transformers or falling back to mock."""
+    """BGE-M3 text embedder loading sentence-transformers.
+
+    Strictly forbids silent fallback to mock.
+    """
 
     def __init__(self, model_name: str = "BAAI/bge-m3", device: str = "cpu") -> None:
-        self.model_name = model_name
+        self._model_name = model_name
         self.device = device
         self._model = None
-        self._fallback = MockTextEmbedder()
+        self._model_version = "unknown"
 
-    def _get_model(self):
-        if self._model is None:
-            try:
-                from sentence_transformers import SentenceTransformer
-                self._model = SentenceTransformer(self.model_name, device=self.device)
-            except Exception:
-                self._model = False
-        return self._model
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            self._model = SentenceTransformer(self._model_name, device=self.device)
+            self._model_version = resolve_huggingface_revision(self._model, self._model_name)
+        except Exception as exc:
+            raise RuntimeError(
+                f"BgeM3TextEmbedder failed to initialize '{self._model_name}': {exc}. "
+                "Ensure 'sentence-transformers' and PyTorch are installed and weights accessible. "
+                "Silent fallback to mock is strictly forbidden."
+            ) from exc
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def model_version(self) -> str:
+        return self._model_version
 
     def embed_text(self, text: str) -> list[float]:
-        model = self._get_model()
-        if model is False:
-            return self._fallback.embed_text(text)
-        vec = model.encode(text, normalize_embeddings=True)
+        vec = self._model.encode(text, normalize_embeddings=True)
         return [float(x) for x in vec]
 
     def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        model = self._get_model()
-        if model is False:
-            return self._fallback.embed_texts(texts)
-        vecs = model.encode(texts, normalize_embeddings=True, show_progress_bar=False)
+        vecs = self._model.encode(texts, normalize_embeddings=True, show_progress_bar=False)
         return [[float(x) for x in v] for v in vecs]
 
 
 class ClipVisualEmbedder:
-    """CLIP ViT-B/32 visual embedder for images and visual text queries."""
+    """CLIP ViT-B/32 visual embedder for images and cross-modal queries.
+
+    Strictly forbids silent fallback to mock.
+    """
 
     def __init__(
         self,
         model_name: str = "sentence-transformers/clip-ViT-B-32",
         device: str = "cpu",
     ) -> None:
-        self.model_name = model_name
+        self._model_name = model_name
         self.device = device
         self._model = None
-        self._fallback = MockVisualEmbedder()
+        self._model_version = "unknown"
 
-    def _get_model(self):
-        if self._model is None:
-            try:
-                from sentence_transformers import SentenceTransformer
-                self._model = SentenceTransformer(self.model_name, device=self.device)
-            except Exception:
-                self._model = False
-        return self._model
+        try:
+            from sentence_transformers import SentenceTransformer
+
+            self._model = SentenceTransformer(self._model_name, device=self.device)
+            self._model_version = resolve_huggingface_revision(self._model, self._model_name)
+        except Exception as exc:
+            raise RuntimeError(
+                f"ClipVisualEmbedder failed to initialize '{self._model_name}': {exc}. "
+                "Ensure 'sentence-transformers', PyTorch and Pillow are installed. "
+                "Silent fallback to mock is strictly forbidden."
+            ) from exc
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def model_version(self) -> str:
+        return self._model_version
 
     def embed_image(self, image_data: bytes | Path | str) -> list[float]:
-        model = self._get_model()
-        if model is False:
-            return self._fallback.embed_image(image_data)
         if isinstance(image_data, (str, Path)):
             im = Image.open(image_data).convert("RGB")
         else:
             im = Image.open(io.BytesIO(image_data)).convert("RGB")
 
-        vec = model.encode(im, normalize_embeddings=True, show_progress_bar=False)
+        vec = self._model.encode(im, normalize_embeddings=True, show_progress_bar=False)
         return [float(x) for x in vec]
 
     def embed_query(self, query: str) -> list[float]:
-        model = self._get_model()
-        if model is False:
-            return self._fallback.embed_query(query)
-        vec = model.encode([query], normalize_embeddings=True, show_progress_bar=False)[0]
+        vec = self._model.encode([query], normalize_embeddings=True, show_progress_bar=False)[0]
         return [float(x) for x in vec]
 
 
 def get_text_embedder(mock: bool = False) -> TextEmbedderProtocol:
-    """Return text embedder instance."""
+    """Return text embedder instance.
+
+    Args:
+        mock: When True, explicitly instantiates MockTextEmbedder for offline tests.
+
+    Raises:
+        RuntimeError: If mock is False and real BGE-M3 model cannot be loaded.
+    """
     if mock:
         return MockTextEmbedder()
-    try:
-        return BgeM3TextEmbedder()
-    except Exception:
-        # Fallback to mock embedder if heavy dependencies/weights are not installed
-        return MockTextEmbedder()
+    return BgeM3TextEmbedder()
 
 
 def get_visual_embedder(mock: bool = False) -> VisualEmbedderProtocol:
-    """Return visual embedder instance."""
+    """Return visual embedder instance.
+
+    Args:
+        mock: When True, explicitly instantiates MockVisualEmbedder for offline tests.
+
+    Raises:
+        RuntimeError: If mock is False and real CLIP model cannot be loaded.
+    """
     if mock:
         return MockVisualEmbedder()
-    try:
-        return ClipVisualEmbedder()
-    except Exception:
-        # Fallback to mock embedder if heavy dependencies/weights are not installed
-        return MockVisualEmbedder()
+    return ClipVisualEmbedder()

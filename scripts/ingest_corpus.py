@@ -6,11 +6,17 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+import time
 from pathlib import Path
 
 import numpy as np
 
-from app.rag.embeddings import get_text_embedder, get_visual_embedder
+from app.rag.embeddings import (
+    MockTextEmbedder,
+    MockVisualEmbedder,
+    get_text_embedder,
+    get_visual_embedder,
+)
 from app.rag.ingest import DocumentExtractor
 from app.rag.store import PgVectorStore
 
@@ -66,15 +72,32 @@ def ingest_document(
     version: str,
     family: str,
     access_groups: list[str],
-    license_name: str = "CC-BY-SA-4.0",
+    license_name: str = "CC-BY-4.0",
     use_mock: bool = False,
     legacy_dir: Path | None = None,
+    force: bool = False,
 ) -> str:
     """Extract and idempotently ingest a PDF manual into PostgreSQL + pgvector."""
+    start_time = time.perf_counter()
     store = PgVectorStore()
     applied_mig = store.apply_migrations()
     if applied_mig:
         print(f"Applied database migrations: {applied_mig}")
+
+    text_embedder = get_text_embedder(mock=use_mock)
+    visual_embedder = get_visual_embedder(mock=use_mock)
+
+    # Startup model verification and display
+    print(
+        f"[EMBEDDER] Text  : {text_embedder.model_name} (rev: {text_embedder.model_version})\n"
+        f"[EMBEDDER] Visual: {visual_embedder.model_name} (rev: {visual_embedder.model_version})"
+    )
+
+    if not use_mock:
+        if isinstance(text_embedder, MockTextEmbedder):
+            raise RuntimeError("MockTextEmbedder detected without explicit --mock flag.")
+        if isinstance(visual_embedder, MockVisualEmbedder):
+            raise RuntimeError("MockVisualEmbedder detected without explicit --mock flag.")
 
     extractor = DocumentExtractor()
     doc_record, text_chunks, image_items = extractor.extract_document(
@@ -87,31 +110,51 @@ def ingest_document(
         license_name=license_name,
     )
 
+    doc_record["embedding_text_model"] = text_embedder.model_name
+    doc_record["embedding_text_version"] = text_embedder.model_version
+    doc_record["embedding_visual_model"] = visual_embedder.model_name
+    doc_record["embedding_visual_version"] = visual_embedder.model_version
+
     # Check status before computing embeddings to ensure fast idempotency
-    existing_status = store.check_document_status(document_id, doc_record["content_hash"])
+    existing_status = (
+        "UPDATE_REQUIRED"
+        if force
+        else store.check_document_status(
+            document_id=document_id,
+            content_hash=doc_record["content_hash"],
+            text_model=text_embedder.model_name,
+            text_version=text_embedder.model_version,
+            visual_model=visual_embedder.model_name,
+            visual_version=visual_embedder.model_version,
+            ingest_config_hash=doc_record.get("ingest_config_hash"),
+        )
+    )
+
     if existing_status == "UNCHANGED":
         h = doc_record["content_hash"][:12]
-        print(f"[IDEMPOTENT] Document '{document_id}' (hash: {h}) is already up-to-date.")
+        print(
+            f"[IDEMPOTENT] Document '{document_id}' (hash: {h}, "
+            f"models: {text_embedder.model_name}/{visual_embedder.model_name}) is up-to-date."
+        )
         return "UNCHANGED"
 
     print(
         f"Processing document '{document_id}': "
-        f"{len(text_chunks)} text/table chunks, {len(image_items)} figures."
+        f"{len(text_chunks)} text/table chunks, {len(image_items)} figures "
+        f"(status: {existing_status})."
     )
 
-    # Check precomputed embeddings
+    # Check precomputed embeddings if legacy_dir is provided and not using real models
     pre_text: dict[str, list[float]] = {}
     pre_img: dict[str, list[float]] = {}
-    if legacy_dir and legacy_dir.is_dir():
+    if use_mock and legacy_dir and legacy_dir.is_dir():
         pre_text, pre_img = load_legacy_precomputed_embeddings(legacy_dir)
 
-    text_embedder = get_text_embedder(mock=use_mock)
-    visual_embedder = get_visual_embedder(mock=use_mock)
-
     # Attach embeddings to text chunks
+    print("Computing dense text embeddings with real model...")
+    t_start = time.perf_counter()
     for chunk in text_chunks:
         eid = chunk["element_id"]
-        # Also check alternative element_prefix format (e.g. P01-TEXT)
         pref = chunk["metadata"].get("element_prefix")
         if eid in pre_text:
             chunk["embedding"] = pre_text[eid]
@@ -119,8 +162,11 @@ def ingest_document(
             chunk["embedding"] = pre_text[pref]
         else:
             chunk["embedding"] = text_embedder.embed_text(chunk["content"])
+    t_text_duration = time.perf_counter() - t_start
 
     # Attach embeddings to image items (skip decorative cover/header images)
+    print("Computing visual embeddings with real model...")
+    v_start = time.perf_counter()
     for item in image_items:
         if item.get("element_type") == "decorative":
             item["embedding"] = None
@@ -132,15 +178,22 @@ def ingest_document(
             item["embedding"] = visual_embedder.embed_image(item["image_bytes"])
         else:
             item["embedding"] = visual_embedder.embed_image(Path(item["image_path"]))
+    t_visual_duration = time.perf_counter() - v_start
 
     # Upsert into PostgreSQL
     result_status = store.upsert_document(
         document=doc_record,
         text_chunks=text_chunks,
         image_items=image_items,
+        force=force,
     )
 
-    print(f"[SUCCESS] Document '{document_id}' successfully saved with status: {result_status}.")
+    total_duration = time.perf_counter() - start_time
+    print(
+        f"[SUCCESS] Document '{document_id}' successfully saved with status: {result_status}.\n"
+        f"Durations (CPU): text={t_text_duration:.2f}s, visual={t_visual_duration:.2f}s, "
+        f"total={total_duration:.2f}s."
+    )
     return result_status
 
 
@@ -164,6 +217,9 @@ def main() -> None:
     )
     parser.add_argument("--license", default="CC-BY-SA-4.0", help="Document License")
     parser.add_argument("--mock", action="store_true", help="Force fast mock embeddings")
+    parser.add_argument(
+        "--force", action="store_true", help="Force complete re-ingestion even if unchanged"
+    )
     parser.add_argument(
         "--legacy-dir", type=Path, default=Path("legacy"), help="Path to legacy dir"
     )
@@ -199,6 +255,7 @@ def main() -> None:
             license_name=args.license,
             use_mock=args.mock,
             legacy_dir=args.legacy_dir if args.legacy_dir.is_dir() else None,
+            force=args.force,
         )
         sys.exit(0 if status in ("CREATED", "UPDATED", "UNCHANGED") else 1)
     except Exception as exc:
