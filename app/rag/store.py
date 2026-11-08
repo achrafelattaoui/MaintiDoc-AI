@@ -228,6 +228,65 @@ class PgVectorStore:
                     results.append(res)
                 return results
 
+    def search_text_lexical(
+        self,
+        query_text: str,
+        user_groups: list[str],
+        top_k: int = 8,
+    ) -> list[dict[str, Any]]:
+        """Search text chunks by full-text search (french + simple) with RBAC pre-filtering."""
+        if not user_groups or not query_text.strip():
+            return []
+
+        clean_query = query_text.strip()
+        sql = """
+            WITH q AS (
+                SELECT
+                    websearch_to_tsquery('french', %(query)s) AS q_fr,
+                    plainto_tsquery('simple', %(query)s) AS q_simple
+            )
+            SELECT
+                c.id,
+                c.document_id,
+                COALESCE(c.metadata->>'version', '1.0') AS version,
+                c.page,
+                c.element_id,
+                c.element_type,
+                c.content,
+                c.access_groups,
+                (
+                    COALESCE(ts_rank_cd(c.tsv_fr, q.q_fr, 32), 0.0) * 1.0 +
+                    COALESCE(ts_rank_cd(c.tsv_simple, q.q_simple, 32), 0.0) * 0.8
+                ) AS score,
+                c.metadata
+            FROM text_chunks c, q
+            WHERE c.access_groups && %(user_groups)s::text[]
+              AND (
+                  (q.q_fr != ''::tsquery AND c.tsv_fr @@ q.q_fr) OR
+                  (q.q_simple != ''::tsquery AND c.tsv_simple @@ q.q_simple)
+              )
+            ORDER BY score DESC
+            LIMIT %(top_k)s;
+        """
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql,
+                    {
+                        "query": clean_query,
+                        "user_groups": user_groups,
+                        "top_k": top_k,
+                    },
+                )
+                rows = cur.fetchall()
+                results = []
+                for rank, row in enumerate(rows, 1):
+                    res = dict(row)
+                    res["rank"] = rank
+                    res["score"] = float(res["score"]) if res["score"] is not None else 0.0
+                    results.append(res)
+                return results
+
     def search_image_items(
         self,
         query_vector: list[float],

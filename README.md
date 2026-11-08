@@ -12,16 +12,32 @@ Assistant documentaire multimodal et agentique pour la maintenance industrielle 
 
 ---
 
-## Architecture de Stockage Vectoriel (Étape A)
+## Architecture de Recherche et Stockage (Étapes A & B)
 
-Le stockage local du prototype legacy a été industrialisé vers **PostgreSQL 16 + pgvector** :
-- **Base relationnelle et vectorielle (`maintidoc`)** :
-  - `documents` : Registre des manuels avec empreinte `content_hash` et étiquettes de contrôle d'accès GIN (`access_groups`).
-  - `text_chunks` : Chunks de texte et tableaux avec embeddings denses BGE-M3 (dimension 1024) et index HNSW cosine.
-  - `image_items` : Schémas et figures (sauvegardés sur disque dans `data/processed/images/`) avec embeddings CLIP ViT-B/32 (dimension 512) et index HNSW cosine.
-- **Pré-filtrage RBAC strict en SQL** : Les requêtes vectorielles appliquent la clause `d.access_groups && %(user_groups)s` au niveau de la requête SQL avant le calcul de distance, garantissant une étanchéité totale.
-- **Fusion RRF (Reciprocal Rank Fusion)** : Fusion au niveau des pages avec $k=60$ combinant les résultats textuels et visuels.
-- **Traçabilité et provenance** : Chaque élément de preuve restitué contient sa référence formelle `(document_id, version, page, element_id)`.
+Le moteur de recherche MaintiDoc repose sur **PostgreSQL 16 + pgvector 0.8.0** avec une architecture hybride à 3 canaux :
+
+1. **Stockage & Dénormalisation RBAC (`db/migrations/`)** :
+   - `documents` : Registre des manuels avec empreinte `content_hash` et étiquettes d'accès GIN.
+   - `text_chunks` : Chunks de texte et tableaux avec embeddings denses BGE-M3 (dim 1024, index HNSW cosine), colonnes générées `tsv_fr` (dictionnaire français) et `tsv_simple` (verbatim pour acronymes WWPN, MPIO, LUN) avec index GIN, et `access_groups` dénormalisé pour pré-filtrage direct sans jointure.
+   - `image_items` : Schémas et figures (sauvegardés sur disque dans `data/processed/images/`) avec embeddings CLIP ViT-B/32 (dim 512, index HNSW cosine), filtrage des images décoratives (`element_type = 'decorative'`), et `access_groups` dénormalisé.
+   - Paramètre `hnsw.iterative_scan = 'relaxed_order'` activé pour préserver le rappel lors du filtrage HNSW.
+
+2. **Recherche Hybride 3 Canaux & Fusion RRF (`app/rag/search.py`)** :
+   - Canal 1 : Dense sémantique (BGE-M3).
+   - Canal 2 : Lexical plein texte (PostgreSQL FTS avec `ts_rank_cd` pondéré français + simple).
+   - Canal 3 : Visuel (CLIP ViT-B/32 sur les schémas techniques).
+   - Fusion RRF multi-canaux pondérée ($\text{RRF}(e) = \sum w_c / (k + \text{rank}_c)$) au niveau page et chunk.
+
+3. **Reranker Cross-Encoder Multilingue (`app/rag/reranker.py`)** :
+   - Modèle cible : `BAAI/bge-reranker-v2-m3` derrière l'interface `RerankerProtocol`.
+   - `MockReranker` déterministe pour tests unitaires rapides hors ligne.
+   - Aucun repli silencieux en évaluation/production : si BGE ne charge pas, une exception explicite est levée.
+
+4. **Validation des Citations (`app/rag/citations.py`)** :
+   - Vérifie qu'une référence `(document_id, version, page, element_id)` :
+     - A réellement été récupérée dans le contexte de la session.
+     - Respecte l'habilitation RBAC de l'utilisateur.
+     - Soutient lexicalement et sémantiquement l'affirmation associée (`LexicalOverlapEvaluator`, avec point d'extension `LLMCitationVerifier`).
 
 ---
 
@@ -48,7 +64,7 @@ uv sync --all-extras
 ### 2. Démarrage de PostgreSQL avec pgvector
 
 ```bash
-# Démarrer le conteneur PostgreSQL 16 (image épinglée pgvector/pgvector:0.7.4-pg16)
+# Démarrer le conteneur PostgreSQL 16 (image pgvector/pgvector:0.8.0-pg16)
 docker compose up -d
 
 # Vérifier l'état de santé du conteneur (doit être healthy sur 127.0.0.1:5432)
@@ -58,36 +74,58 @@ docker compose ps
 ### 3. Ingestion du corpus documentaire (Idempotente)
 
 ```bash
-# Ingestion du manuel SAN (exécute automatiquement les migrations db/migrations/001_initial_schema.sql)
+# Ingestion du manuel SAN (applique les migrations 001, 002, 003)
 uv run python scripts/ingest_corpus.py
 
-# Relancer la commande pour vérifier l'idempotence (aucun doublon) :
+# Relancer pour vérifier l'idempotence :
 uv run python scripts/ingest_corpus.py
 # -> Affiche : [IDEMPOTENT] Document 'SAN-MAN-001' is already up-to-date.
 ```
 
 ### 4. Rapport de comparaison avec le prototype legacy
 
-Exécute les 10 questions de référence sur le prototype legacy et la nouvelle base pgvector pour évaluer le taux de concordance :
-
 ```bash
 uv run python scripts/compare_with_legacy.py
+# Résultat : 10/10 Concordance Top-1 (100.0%), Recouvrement Jaccard moyen = 1.00
 ```
 
-### 5. Exécution des tests automatisés
+### 5. Évaluation de Recherche d'Information (IR Benchmark)
+
+Le script `eval/run_retrieval_eval.py` compare les 4 configurations :
+1. `dense_only` (BGE-M3 seul)
+2. `hybrid` (BGE-M3 + FTS PostgreSQL + CLIP)
+3. `hybrid_reranked` (BGE-M3 + FTS + CLIP + BGE-Reranker-v2-m3)
+4. `legacy` (Prototype NumPy/LlamaIndex)
 
 ```bash
-# Tests unitaires purs (sans dépendance à Docker)
+# Exécution de l'évaluation (refuse de tourner si gold.jsonl n'est pas annoté) :
+uv run python eval/run_retrieval_eval.py --gold eval/gold.jsonl
+```
+
+> [!NOTE]
+> **Politique d'évaluation & Données de référence :**
+> - Le fichier `eval/gold.jsonl` contient le gabarit des 10 questions de référence avec champs `expected_pages` et `expected_elements` vides.
+> - `run_retrieval_eval.py` **refuse strictement** de s'exécuter si des questions ne sont pas annotées par un humain et indique le nombre de questions manquantes. Aucune annotation n'est inventée automatiquement.
+
+> [!WARNING]
+> **Limites Méthodologiques :**
+> - Le corpus actuel est restreint à 1 document technique SAN (`SAN-MAN-001`, 18 chunks textuels, 5 schémas techniques).
+> - Les métriques (Recall@5, nDCG@5, MRR@10) sont **indicatives** et destinées à comparer le comportement relatif des configurations à iso-périmètre.
+
+### 6. Exécution des tests automatisés
+
+```bash
+# Tests unitaires purs (sans dépendance à Docker, avec MockReranker et Embedders)
 uv run pytest -m "not integration"
 
-# Suite complète incluant le test d'intégration pgvector en direct
+# Suite complète incluant les tests d'intégration en direct (RBAC dense et lexical)
 uv run pytest
 
 # Linter et formatage du code
 uv run ruff check .
 ```
 
-### 6. Interface Streamlit
+### 7. Interface Streamlit
 
 ```bash
 # Lancement de l'interface Streamlit (connectée à PostgreSQL + pgvector)

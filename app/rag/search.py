@@ -1,6 +1,7 @@
-"""Hybrid text and visual vector search engine.
+"""Hybrid text, visual, and lexical search engine with RRF fusion and reranking.
 
-Features Reciprocal Rank Fusion (RRF) and RBAC pre-filtering.
+Integrates dense BGE-M3 vectors, PostgreSQL full-text search (tsvector),
+CLIP visual embeddings, Reciprocal Rank Fusion (RRF), and cross-encoder reranking.
 """
 
 from __future__ import annotations
@@ -13,7 +14,52 @@ from app.rag.embeddings import (
     get_text_embedder,
     get_visual_embedder,
 )
+from app.rag.reranker import RerankerProtocol
 from app.rag.store import PgVectorStore
+
+
+def compute_rrf_weighted(
+    channels: list[tuple[str, list[dict[str, Any]], float]],
+    k: int = 60,
+    id_key: str = "page",
+) -> list[dict[str, Any]]:
+    """Weighted Reciprocal Rank Fusion (RRF) across arbitrary candidate channels.
+
+    Formula for each entity e:
+        RRF(e) = SUM_{channel c} [ weight_c / (k + rank(e, c)) ]
+
+    Args:
+        channels: List of tuples (channel_name, list_of_hits, channel_weight).
+        k: Smoothing constant (standard default 60).
+        id_key: Key used to group hits (typically 'page' or 'element_id').
+
+    Returns:
+        Sorted list of dicts with id_key, 'rrf_score', and 'sources'.
+    """
+    totals: dict[Any, float] = {}
+    contributors: dict[Any, list[str]] = {}
+
+    for source_name, hits, weight in channels:
+        seen: set[Any] = set()
+        for hit in hits:
+            entity_id = hit.get(id_key)
+            if entity_id is None or entity_id in seen:
+                continue
+            seen.add(entity_id)
+            rank = int(hit.get("rank", 1))
+            contribution = float(weight) / (k + rank)
+            totals[entity_id] = totals.get(entity_id, 0.0) + contribution
+            contributors.setdefault(entity_id, []).append(source_name)
+
+    ranked = [
+        {
+            id_key: entity_id,
+            "rrf_score": round(score, 6),
+            "sources": sorted(set(contributors[entity_id])),
+        }
+        for entity_id, score in sorted(totals.items(), key=lambda item: -item[1])
+    ]
+    return ranked
 
 
 def compute_rrf(
@@ -21,91 +67,99 @@ def compute_rrf(
     visual_hits: list[dict[str, Any]],
     k: int = 60,
 ) -> list[dict[str, Any]]:
-    """Pure function calculating Reciprocal Rank Fusion (RRF) at page granularity.
-
-    Formula for each page p:
-        RRF(p) = SUM_{source in (texte, visuel)} [ 1.0 / (k + rank(p, source)) ]
-
-    Args:
-        text_hits: List of retrieved text items with keys 'page' and 'rank'.
-        visual_hits: List of retrieved visual items with keys 'page' and 'rank'.
-        k: Smoothing constant (default 60).
-
-    Returns:
-        Sorted list of dicts with 'page', 'rrf_score', and 'sources'.
-    """
-    totals: dict[int, float] = {}
-    contributors: dict[int, list[str]] = {}
-
-    for source_name, hits in [("texte", text_hits), ("visuel", visual_hits)]:
-        pages_seen: set[int] = set()
-        for hit in hits:
-            p = int(hit["page"])
-            if p in pages_seen:
-                continue
-            pages_seen.add(p)
-            rank = int(hit.get("rank", 1))
-            totals[p] = totals.get(p, 0.0) + (1.0 / (k + rank))
-            contributors.setdefault(p, []).append(source_name)
-
-    ranked_pages = [
-        {
-            "page": p,
-            "rrf_score": round(score, 6),
-            "sources": sorted(set(contributors[p])),
-        }
-        for p, score in sorted(totals.items(), key=lambda item: -item[1])
+    """Backward-compatible 2-channel page-level RRF."""
+    channels = [
+        ("texte", text_hits, 1.0),
+        ("visuel", visual_hits, 1.0),
     ]
-    return ranked_pages
+    return compute_rrf_weighted(channels=channels, k=k, id_key="page")
 
 
 class HybridRrfSearcher:
-    """Orchestrates text search, visual search, and RRF page-level fusion."""
+    """Orchestrates dense, lexical, visual retrieval, RRF page-level fusion, and reranking."""
 
     def __init__(
         self,
         store: PgVectorStore | None = None,
         text_embedder: TextEmbedderProtocol | None = None,
         visual_embedder: VisualEmbedderProtocol | None = None,
+        reranker: RerankerProtocol | None = None,
     ) -> None:
         self.store = store or PgVectorStore()
         self.text_embedder = text_embedder or get_text_embedder()
         self.visual_embedder = visual_embedder or get_visual_embedder()
+        self.reranker = reranker
 
     def search(
         self,
         text_query: str,
         user_groups: list[str],
         visual_query: str | None = None,
-        top_text: int = 8,
+        search_mode: str = "hybrid",
+        top_dense: int = 8,
+        top_lexical: int = 8,
         top_images: int = 6,
         top_pages: int = 4,
         rrf_k: int = 60,
+        weights: dict[str, float] | None = None,
+        rerank_top_n: int = 5,
     ) -> dict[str, Any]:
-        """Execute hybrid search with SQL pre-filtering by access groups.
+        """Execute search across configured channels with RBAC pre-filtering.
+
+        Args:
+            text_query: Search text.
+            user_groups: Authorized groups for user session.
+            visual_query: Optional visual text query for CLIP.
+            search_mode: 'dense_only', 'hybrid', or 'lexical_only'.
+            top_dense: Number of candidates from dense vector search.
+            top_lexical: Number of candidates from FTS lexical search.
+            top_images: Number of candidates from visual search.
+            top_pages: Maximum pages returned by page-level RRF.
+            rrf_k: RRF constant k.
+            weights: Weights for channels {'dense': 1.0, 'lexical': 0.8, 'visual': 0.6}.
+            rerank_top_n: Number of final evidence items to keep after reranker.
 
         Returns:
-            Dictionary containing 'text_hits', 'visual_hits', 'ranked_pages', and 'provenance'.
+            Dictionary containing 'text_hits', 'lexical_hits', 'visual_hits',
+            'ranked_pages', 'evidence', and 'reranker_info'.
         """
-        if not user_groups:
+        if not user_groups or not text_query.strip():
             return {
                 "text_hits": [],
+                "lexical_hits": [],
                 "visual_hits": [],
                 "ranked_pages": [],
                 "evidence": [],
+                "reranker_info": None,
             }
 
-        # 1. Text branch (BGE-M3)
-        t_vec = self.text_embedder.embed_text(text_query)
-        text_hits = self.store.search_text_chunks(
-            query_vector=t_vec,
-            user_groups=user_groups,
-            top_k=top_text,
-        )
+        cfg_weights = {"dense": 1.0, "lexical": 0.8, "visual": 0.6}
+        if weights:
+            cfg_weights.update(weights)
 
-        # 2. Visual branch (CLIP)
+        dense_hits: list[dict[str, Any]] = []
+        lexical_hits: list[dict[str, Any]] = []
         visual_hits: list[dict[str, Any]] = []
-        if visual_query and visual_query.strip():
+
+        # 1. Dense vector channel (BGE-M3)
+        if search_mode in ("dense_only", "hybrid"):
+            t_vec = self.text_embedder.embed_text(text_query)
+            dense_hits = self.store.search_text_chunks(
+                query_vector=t_vec,
+                user_groups=user_groups,
+                top_k=top_dense,
+            )
+
+        # 2. Lexical full-text search channel (tsvector french + simple)
+        if search_mode in ("lexical_only", "hybrid"):
+            lexical_hits = self.store.search_text_lexical(
+                query_text=text_query,
+                user_groups=user_groups,
+                top_k=top_lexical,
+            )
+
+        # 3. Visual channel (CLIP ViT-B/32)
+        if search_mode == "hybrid" and visual_query and visual_query.strip():
             v_vec = self.visual_embedder.embed_query(visual_query.strip())
             visual_hits = self.store.search_image_items(
                 query_vector=v_vec,
@@ -113,18 +167,64 @@ class HybridRrfSearcher:
                 top_k=top_images,
             )
 
-        # 3. Reciprocal Rank Fusion at page level
-        ranked_pages = compute_rrf(text_hits, visual_hits, k=rrf_k)[:top_pages]
+        # 4. Multi-channel RRF at page level
+        channels: list[tuple[str, list[dict[str, Any]], float]] = []
+        if dense_hits:
+            channels.append(("dense", dense_hits, cfg_weights.get("dense", 1.0)))
+        if lexical_hits:
+            channels.append(("lexical", lexical_hits, cfg_weights.get("lexical", 0.8)))
+        if visual_hits:
+            channels.append(("visual", visual_hits, cfg_weights.get("visual", 0.6)))
 
-        # 4. Context packaging with exact provenance
-        evidence = self.build_evidence(ranked_pages, text_hits, visual_hits)
+        ranked_pages = compute_rrf_weighted(channels=channels, k=rrf_k, id_key="page")[:top_pages]
+
+        # 5. Build raw evidence passages
+        all_text_hits = self._merge_text_hits(dense_hits, lexical_hits)
+        evidence = self.build_evidence(
+            ranked_pages=ranked_pages,
+            text_hits=all_text_hits,
+            visual_hits=visual_hits,
+        )
+
+        # 6. Apply cross-encoder reranker if configured
+        reranker_info = None
+        if self.reranker is not None and evidence:
+            reranker_info = {
+                "model_name": self.reranker.model_name,
+                "model_version": self.reranker.model_version,
+            }
+            evidence = self.reranker.rerank(
+                query=text_query,
+                candidates=evidence,
+                top_n=rerank_top_n,
+            )
 
         return {
-            "text_hits": text_hits,
+            "text_hits": dense_hits,
+            "lexical_hits": lexical_hits,
             "visual_hits": visual_hits,
             "ranked_pages": ranked_pages,
             "evidence": evidence,
+            "reranker_info": reranker_info,
         }
+
+    def _merge_text_hits(
+        self,
+        dense_hits: list[dict[str, Any]],
+        lexical_hits: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
+        """Deduplicate text candidates from dense and lexical channels."""
+        by_id: dict[str, dict[str, Any]] = {}
+        for h in dense_hits:
+            by_id[h["element_id"]] = dict(h)
+        for h in lexical_hits:
+            eid = h["element_id"]
+            if eid not in by_id:
+                by_id[eid] = dict(h)
+            else:
+                # Merge source metadata
+                by_id[eid]["lexical_score"] = h.get("score")
+        return list(by_id.values())
 
     def build_evidence(
         self,
@@ -188,6 +288,7 @@ class HybridRrfSearcher:
                             "version": vver,
                             "provenance": provenance,
                             "image_path": vhit["image_path"],
+                            "ocr_text": vhit.get("ocr_text", ""),
                             "content": f"Image extraite (chemin: {vhit['image_path']})",
                             "score": vhit["score"],
                         }
