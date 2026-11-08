@@ -290,7 +290,7 @@ def main() -> None:
     )
     parser.add_argument(
         "--groups",
-        default="techniciens_san,responsables",
+        default="techniciens_stockage,responsables",
         help="Access groups for user session",
     )
     args = parser.parse_args()

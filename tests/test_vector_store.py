@@ -186,7 +186,7 @@ def test_pgvector_rbac_live_isolation() -> None:
         assert len(unauth["evidence"]) == 0
 
         # Authorized group retrieves results
-        auth = searcher.search("voyant orange", user_groups=["techniciens_san"])
+        auth = searcher.search("voyant orange", user_groups=["techniciens_stockage"])
         assert len(auth["text_hits"]) > 0
         assert len(auth["evidence"]) > 0
     except Exception as exc:

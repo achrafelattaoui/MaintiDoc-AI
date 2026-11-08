@@ -120,8 +120,11 @@ def ingest_document(
         else:
             chunk["embedding"] = text_embedder.embed_text(chunk["content"])
 
-    # Attach embeddings to image items
+    # Attach embeddings to image items (skip decorative cover/header images)
     for item in image_items:
+        if item.get("element_type") == "decorative":
+            item["embedding"] = None
+            continue
         eid = item["element_id"]
         if eid in pre_img:
             item["embedding"] = pre_img[eid]
@@ -156,7 +159,7 @@ def main() -> None:
     parser.add_argument("--family", default="SAN", help="Equipment Family")
     parser.add_argument(
         "--groups",
-        default="techniciens_san,responsables",
+        default="techniciens_stockage,responsables",
         help="Comma-separated access groups",
     )
     parser.add_argument("--license", default="CC-BY-SA-4.0", help="Document License")

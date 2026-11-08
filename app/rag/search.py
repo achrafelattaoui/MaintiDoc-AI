@@ -148,8 +148,9 @@ class HybridRrfSearcher:
                     if not excerpt:
                         continue
 
+                    ver = hit.get("version", "1.0")
                     provenance = (
-                        f"{hit['document_id']}:v{hit['version']}:"
+                        f"{hit['document_id']}:v{ver}:"
                         f"p{hit['page']:02d}:{hit['element_id']}"
                     )
                     evidence.append(
@@ -159,7 +160,7 @@ class HybridRrfSearcher:
                             "page": hit["page"],
                             "type": hit["element_type"],
                             "document_id": hit["document_id"],
-                            "version": hit["version"],
+                            "version": ver,
                             "provenance": provenance,
                             "content": excerpt,
                             "score": hit["score"],
@@ -172,8 +173,9 @@ class HybridRrfSearcher:
         for p in target_pages:
             for vhit in visual_hits:
                 if vhit["page"] == p and added_images < max_images:
+                    vver = vhit.get("version", "1.0")
                     provenance = (
-                        f"{vhit['document_id']}:v{vhit['version']}:"
+                        f"{vhit['document_id']}:v{vver}:"
                         f"p{vhit['page']:02d}:{vhit['element_id']}"
                     )
                     evidence.append(
@@ -183,7 +185,7 @@ class HybridRrfSearcher:
                             "page": vhit["page"],
                             "type": vhit["element_type"],
                             "document_id": vhit["document_id"],
-                            "version": vhit["version"],
+                            "version": vver,
                             "provenance": provenance,
                             "image_path": vhit["image_path"],
                             "content": f"Image extraite (chemin: {vhit['image_path']})",

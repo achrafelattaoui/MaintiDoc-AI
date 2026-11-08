@@ -1,4 +1,2 @@
 document_id,titre,famille,modele,version,type_doc,langue,licence,groupes_acces
-PUMP-CENTRIF-001,Manuel atelier pompes centrifuges série C,pompes,Serie-C,2.1,manuel_atelier,fr,CC-BY-SA-4.0,"techniciens_pompes,responsables"
-COMP-SCREW-002,Guide dépannage compresseur à vis V-200,compresseurs,V-200,1.4,guide_depannage,fr,CC-BY-4.0,"techniciens_compresseurs,responsables"
-
+SAN-MAN-001,Manuel de Maintenance Baie SAN-LAB 2000,stockage,SAN-LAB-2000,1.1,manuel_maintenance,fr,CC-BY-4.0,"techniciens_stockage,responsables"

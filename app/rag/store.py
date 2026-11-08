@@ -123,16 +123,16 @@ class PgVectorStore:
                     document,
                 )
 
-                # Insert text chunks
+                # Insert text chunks with denormalized access_groups
                 for chunk in text_chunks:
                     cur.execute(
                         """
                         INSERT INTO text_chunks (
                             document_id, page, element_id, element_type,
-                            content, embedding, metadata
+                            content, embedding, access_groups, metadata
                         ) VALUES (
                             %(document_id)s, %(page)s, %(element_id)s, %(element_type)s,
-                            %(content)s, %(embedding)s, %(metadata)s
+                            %(content)s, %(embedding)s, %(access_groups)s, %(metadata)s
                         );
                         """,
                         {
@@ -142,20 +142,23 @@ class PgVectorStore:
                             "element_type": chunk.get("element_type", "paragraph"),
                             "content": chunk["content"],
                             "embedding": chunk.get("embedding"),
+                            "access_groups": document.get("access_groups", []),
                             "metadata": json.dumps(chunk.get("metadata", {})),
                         },
                     )
 
-                # Insert image items
+                # Insert image items with denormalized access_groups
                 for img in image_items:
                     cur.execute(
                         """
                         INSERT INTO image_items (
                             document_id, page, element_id, element_type,
-                            image_path, ocr_text, embedding, metadata
+                            image_path, ocr_text, embedding, access_groups,
+                            metadata
                         ) VALUES (
                             %(document_id)s, %(page)s, %(element_id)s, %(element_type)s,
-                            %(image_path)s, %(ocr_text)s, %(embedding)s, %(metadata)s
+                            %(image_path)s, %(ocr_text)s, %(embedding)s,
+                            %(access_groups)s, %(metadata)s
                         );
                         """,
                         {
@@ -166,6 +169,7 @@ class PgVectorStore:
                             "image_path": str(img["image_path"]),
                             "ocr_text": img.get("ocr_text", ""),
                             "embedding": img.get("embedding"),
+                            "access_groups": document.get("access_groups", []),
                             "metadata": json.dumps(img.get("metadata", {})),
                         },
                     )
@@ -180,7 +184,7 @@ class PgVectorStore:
         user_groups: list[str],
         top_k: int = 8,
     ) -> list[dict[str, Any]]:
-        """Search text chunks by cosine similarity with strict RBAC pre-filtering in SQL."""
+        """Search text chunks by cosine similarity with denormalized RBAC pre-filtering in SQL."""
         if not user_groups:
             return []
 
@@ -188,21 +192,25 @@ class PgVectorStore:
             SELECT
                 c.id,
                 c.document_id,
-                d.version,
+                COALESCE(c.metadata->>'version', '1.0') AS version,
                 c.page,
                 c.element_id,
                 c.element_type,
                 c.content,
+                c.access_groups,
                 1 - (c.embedding <=> %(query_vector)s::vector) AS score,
                 c.metadata
             FROM text_chunks c
-            JOIN documents d ON c.document_id = d.document_id
-            WHERE d.access_groups && %(user_groups)s::text[]
+            WHERE c.access_groups && %(user_groups)s::text[]
             ORDER BY c.embedding <=> %(query_vector)s::vector ASC
             LIMIT %(top_k)s;
         """
         with self.get_connection() as conn:
             with conn.cursor() as cur:
+                try:
+                    cur.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order';")
+                except Exception:
+                    pass
                 cur.execute(
                     sql,
                     {
@@ -226,7 +234,10 @@ class PgVectorStore:
         user_groups: list[str],
         top_k: int = 6,
     ) -> list[dict[str, Any]]:
-        """Search visual items by cosine similarity with strict RBAC pre-filtering in SQL."""
+        """Search visual items by cosine similarity with denormalized RBAC pre-filtering in SQL.
+
+        Excludes decorative images (e.g. cover page banner) from visual retrieval results.
+        """
         if not user_groups:
             return []
 
@@ -234,22 +245,27 @@ class PgVectorStore:
             SELECT
                 i.id,
                 i.document_id,
-                d.version,
+                COALESCE(i.metadata->>'version', '1.0') AS version,
                 i.page,
                 i.element_id,
                 i.element_type,
                 i.image_path,
                 i.ocr_text,
+                i.access_groups,
                 1 - (i.embedding <=> %(query_vector)s::vector) AS score,
                 i.metadata
             FROM image_items i
-            JOIN documents d ON i.document_id = d.document_id
-            WHERE d.access_groups && %(user_groups)s::text[]
+            WHERE i.access_groups && %(user_groups)s::text[]
+              AND i.element_type != 'decorative'
             ORDER BY i.embedding <=> %(query_vector)s::vector ASC
             LIMIT %(top_k)s;
         """
         with self.get_connection() as conn:
             with conn.cursor() as cur:
+                try:
+                    cur.execute("SET LOCAL hnsw.iterative_scan = 'relaxed_order';")
+                except Exception:
+                    pass
                 cur.execute(
                     sql,
                     {

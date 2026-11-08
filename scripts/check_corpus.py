@@ -22,12 +22,14 @@ REQUIRED_COLUMNS: set[str] = {
 }
 
 VALID_ACCESS_GROUPS: set[str] = {
-    "techniciens_pompes",
-    "techniciens_compresseurs",
+    "techniciens_stockage",
+    "techniciens_reseau",
     "responsables",
 }
 
 VALID_FAMILIES: set[str] = {
+    "stockage",
+    "reseau",
     "pompes",
     "compresseurs",
 }

@@ -137,6 +137,14 @@ class DocumentExtractor:
                         if im.width < 120 or im.height < 85:
                             continue
 
+                        # Detect potential figure tags in page text (e.g. FIG-01)
+                        figure_id = self._detect_figure_id(page_text, img_idx)
+
+                        # Flag decorative elements (e.g. cover page banner, logo, divider)
+                        is_decorative = (page_num == 1 and not figure_id) or (
+                            not figure_id and (im.width / max(im.height, 1) > 3.0)
+                        )
+
                         element_id = f"p{page_num:02d}_image_{img_idx:02d}"
                         filename = f"{document_id}_{element_id}.png"
                         out_path = self.images_dir / filename
@@ -147,20 +155,25 @@ class DocumentExtractor:
                         png_bytes = buffer.getvalue()
                         out_path.write_bytes(png_bytes)
 
-                        # Detect potential figure tags in page text (e.g. FIG-01)
-                        figure_id = self._detect_figure_id(page_text, img_idx)
+                        if is_decorative:
+                            element_type = "decorative"
+                        elif figure_id:
+                            element_type = "figure"
+                        else:
+                            element_type = "page_image"
 
                         image_items.append(
                             {
                                 "document_id": document_id,
                                 "page": page_num,
                                 "element_id": element_id,
-                                "element_type": "figure" if figure_id else "page_image",
+                                "element_type": element_type,
                                 "image_path": str(out_path).replace("\\", "/"),
                                 "ocr_text": "",
                                 "image_bytes": png_bytes,
                                 "metadata": {
                                     "figure_id": figure_id,
+                                    "is_decorative": is_decorative,
                                     "width": im.width,
                                     "height": im.height,
                                     "xref": xref,
