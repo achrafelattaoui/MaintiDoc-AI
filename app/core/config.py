@@ -40,6 +40,17 @@ class Settings(BaseSettings):
     PROCESSED_DATA_DIR: str = "data/processed"
     IMAGES_DIR: str = "data/processed/images"
 
+    # Ollama LLM / Vision Configuration
+    OLLAMA_BASE_URL: str = "http://127.0.0.1:11434"
+    OLLAMA_MODEL: str = "qwen2.5:7b"
+    OLLAMA_TIMEOUT_SECONDS: float = 30.0
+
+    # Agent Budgets & Safety Limits
+    AGENT_MAX_LLM_CALLS: int = 6
+    AGENT_MAX_TOOL_CALLS: int = 3
+    AGENT_MAX_REFORMULATIONS: int = 1
+    AGENT_TOTAL_TIMEOUT_SECONDS: float = 60.0
+
     @computed_field  # type: ignore[prop-decorator]
     @property
     def postgres_dsn(self) -> str:
