@@ -54,11 +54,60 @@ def build_agent(use_mock_llm: bool = False, use_mock_embedders: bool = False) ->
     )
 
 
+def display_agent_output(output, total_elapsed: float, json_only: bool = False) -> None:
+    """Print structured AgentOutput formatted for console presentation."""
+    if json_only:
+        print(output.model_dump_json(indent=2))
+        return
+
+    print("=" * 80)
+    print("               MAINTIDOC : ASSISTANT TECHNIQUE SAN")
+    print("=" * 80)
+    print(f"Statut       : {output.status.upper()}")
+    print(f"Modèle LLM   : {output.metadata.llm_model} ({output.metadata.llm_version})")
+    print(
+        f"Latence totale : {total_elapsed:.2f} s "
+        f"(Graphe: {output.metadata.total_duration_seconds:.2f} s)"
+    )
+    print(f"Nœuds visités: {' -> '.join(output.metadata.visited_nodes)}")
+    print(f"Appels       : LLM={output.metadata.llm_calls}, Outils={output.metadata.tool_calls}")
+    print("-" * 80)
+    print("RÉPONSE :")
+    print(output.answer)
+    print("-" * 80)
+
+    if output.citations:
+        print("CITATIONS SOURCE (Vérifiées et autorisées) :")
+        for c in output.citations:
+            print(
+                f"  [{c.evidence_id}] Doc: {c.document_id} v{c.version} | "
+                f"Page {c.page} ({c.element_id})"
+            )
+
+    if output.visual_observations:
+        print("OBSERVATIONS VISUELLES :")
+        for obs in output.visual_observations:
+            print(f"  * {obs}")
+
+    if output.uncertainties:
+        print("INCERTITUDES / LIMITES :")
+        for unc in output.uncertainties:
+            print(f"  ! {unc}")
+
+    print("=" * 80)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         description="Ask MaintiDoc: interactive technical SAN maintenance assistant."
     )
-    parser.add_argument("question", type=str, help="Question text for the technical assistant")
+    parser.add_argument(
+        "question",
+        nargs="?",
+        default=None,
+        type=str,
+        help="Question text for the technical assistant (interactive mode if omitted)",
+    )
     parser.add_argument(
         "--image",
         type=str,
@@ -108,54 +157,69 @@ def main() -> None:
         print(f"[FATAL] Failed to initialize agent: {exc}", file=sys.stderr)
         sys.exit(1)
 
-    t_start = time.perf_counter()
-    output = agent.run(
-        question=args.question,
-        user_groups=user_groups,
-        user_id=args.user_id,
-        image_path=image_path,
-    )
-    total_elapsed = time.perf_counter() - t_start
-
-    if args.json_only:
-        print(output.model_dump_json(indent=2))
+    # 1. Single question mode
+    if args.question:
+        t_start = time.perf_counter()
+        output = agent.run(
+            question=args.question,
+            user_groups=user_groups,
+            user_id=args.user_id,
+            image_path=image_path,
+        )
+        total_elapsed = time.perf_counter() - t_start
+        display_agent_output(output, total_elapsed, json_only=args.json_only)
         return
 
+    # 2. Interactive session mode (Application CLI)
     print("=" * 80)
-    print("               MAINTIDOC : ASSISTANT TECHNIQUE SAN")
+    print("          MAINTIDOC : ASSISTANT TECHNIQUE SAN (MODE INTERACTIF)")
     print("=" * 80)
-    print(f"Statut       : {output.status.upper()}")
-    print(f"Modèle LLM   : {output.metadata.llm_model} ({output.metadata.llm_version})")
-    print(
-        f"Latence totale : {total_elapsed:.2f} s "
-        f"(Graphe: {output.metadata.total_duration_seconds:.2f} s)"
-    )
-    print(f"Nœuds visités: {' -> '.join(output.metadata.visited_nodes)}")
-    print(f"Appels       : LLM={output.metadata.llm_calls}, Outils={output.metadata.tool_calls}")
-    print("-" * 80)
-    print("RÉPONSE :")
-    print(output.answer)
+    print("Entrez vos questions de maintenance SAN.")
+    print("Commandes disponibles :")
+    print("  - Pour quitter : 'quit', 'exit' ou Ctrl+C")
+    print("  - Pour joindre une image : @image <chemin> <votre question>")
     print("-" * 80)
 
-    if output.citations:
-        print("CITATIONS SOURCE (Vérifiées et autorisées) :")
-        for c in output.citations:
-            print(
-                f"  [{c.evidence_id}] Doc: {c.document_id} v{c.version} | "
-                f"Page {c.page} ({c.element_id})"
-            )
+    while True:
+        try:
+            user_input = input("\nMaintiDoc > ").strip()
+        except (KeyboardInterrupt, EOFError):
+            print("\nFermeture de l'application MaintiDoc.")
+            break
 
-    if output.visual_observations:
-        print("OBSERVATIONS VISUELLES :")
-        for obs in output.visual_observations:
-            print(f"  * {obs}")
+        if not user_input:
+            continue
 
-    if output.uncertainties:
-        print("INCERTITUDES / LIMITES :")
-        for unc in output.uncertainties:
-            print(f"  ! {unc}")
+        if user_input.lower() in ("quit", "exit", "q"):
+            print("Fermeture de l'application MaintiDoc. À bientôt.")
+            break
 
-    print("=" * 80)
+        # Check for inline @image command
+        current_img = image_path
+        current_q = user_input
+        if user_input.startswith("@image"):
+            parts = user_input.split(maxsplit=2)
+            if len(parts) >= 3:
+                img_candidate = Path(parts[1])
+                if img_candidate.is_file():
+                    current_img = str(img_candidate)
+                    current_q = parts[2]
+                else:
+                    print(f"[ATTENTION] Image introuvable : '{parts[1]}'. Traitement texte seul.")
+                    current_q = " ".join(parts[2:])
+            else:
+                print("[ERREUR] Format attendu : @image <chemin_image> <question>")
+                continue
+
+        t_start = time.perf_counter()
+        output = agent.run(
+            question=current_q,
+            user_groups=user_groups,
+            user_id=args.user_id,
+            image_path=current_img,
+        )
+        total_elapsed = time.perf_counter() - t_start
+        display_agent_output(output, total_elapsed, json_only=args.json_only)
 
 
 if __name__ == "__main__":

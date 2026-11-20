@@ -15,11 +15,12 @@ from PIL import Image
 from app.core.config import get_settings
 
 EXTRACTION_CONFIG: dict[str, Any] = {
-    "extraction_version": "2.0.0",
+    "extraction_version": "2.1.0",
     "min_image_width": 120,
     "min_image_height": 85,
     "decorative_aspect_ratio_threshold": 3.0,
     "filter_cover_page_banner": True,
+    "exclude_evaluation_material": True,
 }
 
 
@@ -90,20 +91,59 @@ class DocumentExtractor:
                     page_text = self._attempt_ocr(page)
 
                 if page_text:
-                    text_chunks.append(
-                        {
-                            "document_id": document_id,
-                            "page": page_num,
-                            "element_id": f"page_{page_num:02d}_text",
-                            "element_type": "paragraph",
-                            "content": page_text,
-                            "metadata": {
-                                "source": path.name,
-                                "char_count": len(page_text),
-                                "element_prefix": f"P{page_num:02d}-TEXT",
-                            },
-                        }
+                    eval_match = re.search(
+                        r"\b\d*\.?\s*Jeu de questions pour le RAG multimodal",
+                        page_text,
+                        re.IGNORECASE,
                     )
+                    if eval_match:
+                        kept_text = page_text[:eval_match.start()].strip()
+                        eval_text = page_text[eval_match.start():].strip()
+                        if kept_text:
+                            text_chunks.append(
+                                {
+                                    "document_id": document_id,
+                                    "page": page_num,
+                                    "element_id": f"page_{page_num:02d}_text",
+                                    "element_type": "paragraph",
+                                    "content": kept_text,
+                                    "metadata": {
+                                        "source": path.name,
+                                        "char_count": len(kept_text),
+                                        "element_prefix": f"P{page_num:02d}-TEXT",
+                                    },
+                                }
+                            )
+                        if eval_text:
+                            text_chunks.append(
+                                {
+                                    "document_id": document_id,
+                                    "page": page_num,
+                                    "element_id": f"page_{page_num:02d}_eval_material",
+                                    "element_type": "evaluation_material",
+                                    "content": eval_text,
+                                    "metadata": {
+                                        "source": path.name,
+                                        "char_count": len(eval_text),
+                                        "element_prefix": f"P{page_num:02d}-EVAL",
+                                    },
+                                }
+                            )
+                    else:
+                        text_chunks.append(
+                            {
+                                "document_id": document_id,
+                                "page": page_num,
+                                "element_id": f"page_{page_num:02d}_text",
+                                "element_type": "paragraph",
+                                "content": page_text,
+                                "metadata": {
+                                    "source": path.name,
+                                    "char_count": len(page_text),
+                                    "element_prefix": f"P{page_num:02d}-TEXT",
+                                },
+                            }
+                        )
 
                 # 2. Table extraction
                 try:
@@ -119,17 +159,35 @@ class DocumentExtractor:
                             continue
 
                         table_text = "\n".join(" | ".join(row) for row in clean_rows)
+                        is_eval_table = any(
+                            "Jeu de questions" in cell
+                            or "Source attendue" in cell
+                            or "Sourceattendue" in cell
+                            or ("Q01" in cell and "Q02" in str(clean_rows))
+                            for row in clean_rows
+                            for cell in row
+                        )
+                        el_type = "evaluation_material" if is_eval_table else "table"
+                        el_id = (
+                            f"p{page_num:02d}_eval_table_{t_idx:02d}"
+                            if is_eval_table
+                            else f"p{page_num:02d}_table_{t_idx:02d}"
+                        )
                         text_chunks.append(
                             {
                                 "document_id": document_id,
                                 "page": page_num,
-                                "element_id": f"p{page_num:02d}_table_{t_idx:02d}",
-                                "element_type": "table",
+                                "element_id": el_id,
+                                "element_type": el_type,
                                 "content": table_text,
                                 "metadata": {
                                     "rows_count": len(clean_rows),
                                     "cols_count": len(clean_rows[0]) if clean_rows else 0,
-                                    "element_prefix": f"P{page_num:02d}-TAB{t_idx:02d}",
+                                    "element_prefix": (
+                                        f"P{page_num:02d}-EVAL{t_idx:02d}"
+                                        if is_eval_table
+                                        else f"P{page_num:02d}-TAB{t_idx:02d}"
+                                    ),
                                 },
                             }
                         )

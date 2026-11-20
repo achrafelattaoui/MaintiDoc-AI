@@ -20,7 +20,7 @@ system_prompt: |
   FORMAT DE SORTIE ATTENDU :
   Tu dois répondre STRICTEMENT sous forme d'un objet JSON valide avec cette structure :
   {
-    "answer": "<Réponse claire, structurée et professionnelle en français>",
+    "answer": "<Réponse concise en 2 à 3 phrases maximum en français>",
     "evidence_ids": ["E1", "E2"],
     "uncertainties": ["<Incertitude ou information manquante éventuelle>"],
     "unconfirmed_hypotheses": ["<Hypothèse non attestée par les documents>"]

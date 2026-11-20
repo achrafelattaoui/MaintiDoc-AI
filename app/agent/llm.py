@@ -110,7 +110,16 @@ class OllamaClient:
                 self._model_version = details.get("parameter_size", "standard")
 
                 # Detect multimodal vision capabilities
-                vision_markers = {"clip", "vision", "mllama", "llava", "qwen2-vl", "minicpm-v"}
+                vision_markers = {
+                    "clip",
+                    "vision",
+                    "mllama",
+                    "llava",
+                    "qwen2-vl",
+                    "qwen25vl",
+                    "qwen2.5-vl",
+                    "minicpm-v",
+                }
                 detected = any(m in family.lower() for m in vision_markers) or any(
                     any(m in str(f).lower() for m in vision_markers) for f in families
                 )
@@ -128,18 +137,27 @@ class OllamaClient:
                 f"Failed to inspect Ollama model '{self._model_name}': {exc}"
             ) from exc
 
-    def _encode_image(self, image: str | bytes | Path) -> str:
-        """Convert image to base64 string for Ollama API."""
+    def _encode_image(self, image: str | bytes | Path, max_dim: int = 384) -> str:
+        """Convert image to base64 string for Ollama API, optimizing for fast inference."""
+        from PIL import Image
+
         if isinstance(image, Path) or (isinstance(image, str) and Path(image).is_file()):
-            raw = Path(image).read_bytes()
-        elif isinstance(image, str):
-            # Already base64 or raw string
-            return image
+            img = Image.open(image).convert("RGB")
         elif isinstance(image, (bytes, io.BytesIO)):
-            raw = image.getvalue() if isinstance(image, io.BytesIO) else image
+            raw_bytes = image.getvalue() if isinstance(image, io.BytesIO) else image
+            img = Image.open(io.BytesIO(raw_bytes)).convert("RGB")
+        elif isinstance(image, str):
+            return image
         else:
             raise ValueError(f"Unsupported image type: {type(image)}")
-        return base64.b64encode(raw).decode("utf-8")
+
+        # Downscale if larger than max_dim to maintain fast CPU inference (<30s)
+        if max(img.size) > max_dim:
+            img.thumbnail((max_dim, max_dim), Image.Resampling.LANCZOS)
+
+        buf = io.BytesIO()
+        img.save(buf, format="JPEG", quality=85)
+        return base64.b64encode(buf.getvalue()).decode("utf-8")
 
     def generate(
         self,
@@ -156,6 +174,10 @@ class OllamaClient:
             "model": self._model_name,
             "prompt": prompt,
             "stream": False,
+            "options": {
+                "temperature": 0.1,
+                "num_predict": 150,
+            },
         }
         if system_prompt:
             payload["system"] = system_prompt

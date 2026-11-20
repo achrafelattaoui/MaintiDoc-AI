@@ -24,6 +24,7 @@ import csv
 import json
 import math
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -107,20 +108,19 @@ def load_and_validate_gold(gold_path: Path) -> list[dict[str, Any]]:
     if not records:
         raise ValueError(f"Gold reference file is empty: {gold_path}")
 
-    # Check for empty annotations
+    # Check for empty expected_pages annotations
     missing: list[str] = []
     for rec in records:
         qid = rec.get("qid", "UNKNOWN")
         pages = rec.get("expected_pages") or []
-        elems = rec.get("expected_elements") or []
-        if len(pages) == 0 and len(elems) == 0:
+        if len(pages) == 0:
             missing.append(qid)
 
     if missing:
         msg = (
             f"Execution halted: {len(missing)}/{len(records)} questions in '{gold_path}' "
-            f"have empty annotations (missing: {', '.join(missing)}).\n"
-            "MaintiDoc policy: Evaluation requires human-annotated gold reference data. "
+            f"have empty expected_pages annotations (missing: {', '.join(missing)}).\n"
+            "MaintiDoc policy: Page-level evaluation requires annotated expected_pages. "
             "Never invent expected answers."
         )
         raise ValueError(msg)
@@ -259,6 +259,8 @@ def run_evaluation(
         recalls_5 = []
         ndcgs_5 = []
         mrrs_10 = []
+        top1_matches = 0
+        t_start_cfg = time.perf_counter()
 
         for rec in gold_records:
             qid = rec["qid"]
@@ -288,10 +290,15 @@ def run_evaluation(
             ndcgs_5.append(n5)
             mrrs_10.append(m10)
 
+            is_top1 = bool(retrieved and retrieved[0] in expected)
+            if is_top1:
+                top1_matches += 1
+
             detailed_rows.append(
                 {
                     "config": cfg,
                     "qid": qid,
+                    "top1_match": is_top1,
                     "recall@5": round(r5, 4),
                     "ndcg@5": round(n5, 4),
                     "mrr@10": round(m10, 4),
@@ -300,14 +307,19 @@ def run_evaluation(
                 }
             )
 
+        duration_cfg = time.perf_counter() - t_start_cfg
+
         mean_r5 = sum(recalls_5) / total_queries if total_queries else 0.0
         mean_n5 = sum(ndcgs_5) / total_queries if total_queries else 0.0
         mean_m10 = sum(mrrs_10) / total_queries if total_queries else 0.0
 
         summary_results[cfg] = {
+            "Top-1": float(top1_matches),
+            "Top-1_rate": round(top1_matches / total_queries, 4) if total_queries else 0.0,
             "Recall@5": round(mean_r5, 4),
             "nDCG@5": round(mean_n5, 4),
             "MRR@10": round(mean_m10, 4),
+            "Duration_s": round(duration_cfg, 2),
         }
 
     # Export outputs
@@ -321,6 +333,7 @@ def run_evaluation(
             fieldnames=[
                 "config",
                 "qid",
+                "top1_match",
                 "recall@5",
                 "ndcg@5",
                 "mrr@10",
@@ -366,32 +379,56 @@ def run_evaluation(
         pass
 
     # Print summary table
-    print("=" * 80)
+    print("=" * 90)
     print("        MaintiDoc : Rapport d'Évaluation de Recherche d'Information")
-    print("=" * 80)
+    print("=" * 90)
     print(f"Jeu de référence  : {gold_path} ({total_queries} questions)")
     print(
-        f"Reranker utilisé  : {reranker_meta['model_name']} ({reranker_meta['model_version']})"
+        f"Reranker utilisé  : {reranker_meta['model_name']} (rev: {reranker_meta['model_version']})"
     )
-    print("Granularité       : " + ("Pages" if granularity == "page" else "Éléments"))
-    print("-" * 80)
-    header = f"{'Configuration':<20} | {'Recall@5':<12} | {'nDCG@5':<12} | {'MRR@10':<12}"
+    print("Granularité       : Évaluation au niveau PAGE (1 doc test, métriques indicatives)")
+    print("[MÉTHODE D'EXÉCUTION LEGACY]")
+    print("  - Index texte   : Cosine similarity NumPy sur vecteurs LlamaIndex (docstore)")
+    print("  - Index visuel  : Cosine similarity NumPy sur CLIP 5 figures (clip_schemas.npz)")
+    print("  - Fusion        : RRF standard k=60 au niveau page")
+    print("-" * 90)
+    header = (
+        f"{'Configuration':<18} | {'Top-1':<14} | {'Recall@5':<10} | "
+        f"{'nDCG@5':<10} | {'MRR@10':<10} | {'Durée (s)':<10}"
+    )
     print(header)
-    print("-" * 80)
+    print("-" * 90)
     for cfg, metrics in summary_results.items():
+        top1_str = f"{int(metrics['Top-1'])}/{total_queries} ({metrics['Top-1_rate']*100:.1f}%)"
+        dur_str = f"{metrics['Duration_s']:.2f}"
         row = (
-            f"{cfg:<20} | {metrics['Recall@5']:<12.4f} | "
-            f"{metrics['nDCG@5']:<12.4f} | {metrics['MRR@10']:<12.4f}"
+            f"{cfg:<18} | {top1_str:<14} | {metrics['Recall@5']:<10.4f} | "
+            f"{metrics['nDCG@5']:<10.4f} | {metrics['MRR@10']:<10.4f} | {dur_str:<10}"
         )
         print(row)
-    print("=" * 80)
+    print("=" * 90)
+
+    # Print detailed comparison per query for hybrid_reranked and legacy
+    print("\nDÉTAIL PAR QUESTION : Pages renvoyées vs attendues (Top-5)")
+    print("-" * 90)
+    for cfg in configs:
+        print(f"\n--- Configuration : {cfg.upper()} ---")
+        rows_for_cfg = [r for r in detailed_rows if r["config"] == cfg]
+        for r in rows_for_cfg:
+            sym = "OK" if r["top1_match"] else "MISS"
+            print(
+                f"[{r['qid']}] Top-1: {sym:<4} | Attendu: {r['expected']:<12} | "
+                f"Renvoyé: {r['retrieved_top5']:<24} | R@5={r['recall@5']:.2f} | "
+                f"nDCG@5={r['ndcg@5']:.2f} | MRR={r['mrr@10']:.2f}"
+            )
+    print("=" * 90)
     print(
         "Avertissement méthodologique :\n"
-        "  Le corpus actuel est restreint (1 manuel SAN, 18 chunks textuels, 5 schémas).\n"
-        "  Les métriques ci-dessus sont indicatives et reflètent la concordance relative.\n"
+        "  1 seul document de test (SAN-MAN-001, 9 pages, 18 chunks textuels, 5 schémas).\n"
+        "  Les métriques ci-dessus sont indicatives (comportement relatif à iso-périmètre).\n"
         f"  Résultats complets sauvegardés dans : {csv_path} et {json_path}"
     )
-    print("=" * 80)
+    print("=" * 90)
 
     return report_payload
 

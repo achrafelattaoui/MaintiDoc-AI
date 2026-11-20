@@ -211,6 +211,12 @@ class HybridRrfSearcher:
                 candidates=evidence,
                 top_n=rerank_top_n,
             )
+            # Reorder ranked_pages based on reranked evidence order
+            reranked_pids = list(dict.fromkeys(e["page"] for e in evidence))
+            page_map = {p["page"]: p for p in ranked_pages}
+            ranked_pages = [page_map[pid] for pid in reranked_pids if pid in page_map] + [
+                p for p in ranked_pages if p["page"] not in reranked_pids
+            ]
 
         return {
             "text_hits": dense_hits,

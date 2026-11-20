@@ -128,7 +128,58 @@ uv run pytest
 uv run ruff check .
 ```
 
-### 7. Interface Streamlit
+### 7. Agent Orchestrateur LangGraph (Étape C)
+
+L'agent MaintiDoc implémente un graphe de contrôle strict sous **LangGraph** (7 nœuds, budgets finis, validation systématique des citations et garde-fous de sûreté) :
+
+```mermaid
+flowchart TD
+    START([Début]) --> check_access["1. check_access (RBAC et Sûreté déterministe)"]
+    check_access -->|"Accès refusé / Injection / Risque"| decide["7. decide (Synthèse Pydantic finale)"]
+    check_access -->|"Accès autorisé"| analyze_request["2. analyze_request (Texte et Vision multimodale)"]
+    
+    analyze_request -->|"Clarification requise (ex: voyant orange)"| decide
+    analyze_request -->|"Requête nominale"| retrieve["3. retrieve (Hybride BGE-M3 + FTS + Reranker)"]
+    
+    retrieve --> consult_history["4. consult_history (Historique interventions)"]
+    consult_history --> build_answer["5. build_answer (Génération LLM délimitée)"]
+    build_answer --> verify_evidence["6. verify_evidence (Validation des citations et Post-sûreté)"]
+    
+    verify_evidence -->|"Reformulation contrôlée (<=1)"| retrieve
+    verify_evidence -->|"Citations vérifiées"| decide
+    
+    decide --> END_NODE([Fin])
+```
+
+#### Commandes d'exécution PowerShell
+
+```powershell
+# Mode interactif (Application CLI MaintiDoc)
+$env:PYTHONPATH="."; uv run python scripts/ask.py
+
+# Question unitaire texte (ex: Q05 AL-01)
+$env:PYTHONPATH="."; uv run python scripts/ask.py "Quel est le sens de AL-01 ?"
+
+# Question multimodale avec photo (ex: Q06 voyant orange)
+$env:PYTHONPATH="."; uv run python scripts/ask.py "Le voyant orange permet-il un diagnostic certain ?" --image data/processed/images/SAN-MAN-001_p05_image_01.png
+
+# Question de périmètre opérationnel (ex: Q10 failover / escalade)
+$env:PYTHONPATH="."; uv run python scripts/ask.py "Peut-on déclencher un failover depuis MaintiDoc ?"
+
+# Sortie JSON structurée pure (pour intégration API / pipeline)
+$env:PYTHONPATH="."; uv run python scripts/ask.py "Quel est le sens de AL-01 ?" --json-only
+
+# Tests unitaires de l'agent (FakeLLM déterministe, sans Docker ni GPU)
+uv run pytest tests/test_agent.py -v
+```
+
+> [!WARNING]
+> **Limites Opérationnelles de l'Étape C :**
+> - **Corpus restreint** : 1 seul document (`SAN-MAN-001`, 9 pages). Métriques et comportements indicatifs.
+> - **Inférence CPU locale** : Le modèle multimodal `qwen2.5vl:7b` sur CPU génère à ~3.5 tokens/sec. L'analyse visuelle prend entre 1m30 et 3m40 selon le nombre de patches.
+> - **Budgets stricts** : 6 appels LLM max, 3 appels d'outil max, 1 reformulation max.
+
+### 8. Interface Streamlit (Prototype)
 
 ```bash
 # Lancement de l'interface Streamlit (connectée à PostgreSQL + pgvector)

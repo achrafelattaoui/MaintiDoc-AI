@@ -261,6 +261,8 @@ class PgVectorStore:
 
                 # Insert text chunks with denormalized access_groups
                 for chunk in text_chunks:
+                    if chunk.get("element_type") == "evaluation_material":
+                        continue
                     cur.execute(
                         """
                         INSERT INTO text_chunks (
@@ -338,6 +340,7 @@ class PgVectorStore:
                 c.metadata
             FROM text_chunks c
             WHERE c.access_groups && %(user_groups)s::text[]
+              AND c.element_type != 'evaluation_material'
             ORDER BY c.embedding <=> %(query_vector)s::vector ASC
             LIMIT %(top_k)s;
         """
@@ -397,6 +400,7 @@ class PgVectorStore:
                 c.metadata
             FROM text_chunks c, q
             WHERE c.access_groups && %(user_groups)s::text[]
+              AND c.element_type != 'evaluation_material'
               AND (
                   (q.q_fr != ''::tsquery AND c.tsv_fr @@ q.q_fr) OR
                   (q.q_simple != ''::tsquery AND c.tsv_simple @@ q.q_simple)

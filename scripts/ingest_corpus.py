@@ -150,10 +150,18 @@ def ingest_document(
     if use_mock and legacy_dir and legacy_dir.is_dir():
         pre_text, pre_img = load_legacy_precomputed_embeddings(legacy_dir)
 
+    # Filter out evaluation material: ni chunk, ni embedding, ni canal lexical
+    indexable_chunks = [
+        c for c in text_chunks if c.get("element_type") != "evaluation_material"
+    ]
+    eval_count = len(text_chunks) - len(indexable_chunks)
+    if eval_count:
+        print(f"Excluded {eval_count} evaluation material elements from indexation.")
+
     # Attach embeddings to text chunks
     print("Computing dense text embeddings with real model...")
     t_start = time.perf_counter()
-    for chunk in text_chunks:
+    for chunk in indexable_chunks:
         eid = chunk["element_id"]
         pref = chunk["metadata"].get("element_prefix")
         if eid in pre_text:
@@ -183,7 +191,7 @@ def ingest_document(
     # Upsert into PostgreSQL
     result_status = store.upsert_document(
         document=doc_record,
-        text_chunks=text_chunks,
+        text_chunks=indexable_chunks,
         image_items=image_items,
         force=force,
     )

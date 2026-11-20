@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import re
 import time
-from typing import Any
 
 from app.agent.llm import LLMClient
 from app.agent.prompts import PromptRegistry
@@ -71,13 +70,11 @@ class AgentNodes:
     # -----------------------------------------------------------------------
     # Node 1: check_access
     # -----------------------------------------------------------------------
-    def check_access(self, state: AgentState) -> dict[str, Any]:
+    def check_access(self, state: AgentState) -> AgentState:
         """Verify user authorization groups and deterministic pre-LLM safety."""
         t0 = time.perf_counter()
         if state.start_time == 0.0:
             state.start_time = t0
-
-        updates: dict[str, Any] = {}
 
         # 1. RBAC authorization check
         if not state.user_groups:
@@ -86,7 +83,7 @@ class AgentNodes:
             )
             state.decisions.append("abstain_unauthorized")
             self._record_node(state, "check_access", t0)
-            return updates
+            return state
 
         # 2. Deterministic pre-LLM safety check
         safety = evaluate_pre_retrieval_safety(state.question)
@@ -95,16 +92,16 @@ class AgentNodes:
             state.abstained_reason = safety.reason
             state.decisions.append(f"abstain_safety_{safety.category}")
             self._record_node(state, "check_access", t0)
-            return updates
+            return state
 
         state.decisions.append("access_granted")
         self._record_node(state, "check_access", t0)
-        return updates
+        return state
 
     # -----------------------------------------------------------------------
     # Node 2: analyze_request
     # -----------------------------------------------------------------------
-    def analyze_request(self, state: AgentState) -> dict[str, Any]:
+    def analyze_request(self, state: AgentState) -> AgentState:
         """Analyze query text and inspect optional image input."""
         t0 = time.perf_counter()
         budget_err = self._check_budget(state)
@@ -112,7 +109,7 @@ class AgentNodes:
             state.abstained_reason = budget_err
             state.decisions.append("abstain_budget_exceeded")
             self._record_node(state, "analyze_request", t0)
-            return {}
+            return state
 
         state.analyzed_query = state.question.strip()
 
@@ -148,6 +145,23 @@ class AgentNodes:
                             "Pourriez-vous fournir une photo plus nette de la façade ou du voyant ?"
                         )
                         state.decisions.append("needs_clarification_unreadable_image")
+                    elif any(
+                        "orange" in str(led.get("color", "")).lower()
+                        or "orange" in str(led.get("label", "")).lower()
+                        for led in parsed.get("led_states", [])
+                    ) or "orange" in str(parsed.get("visual_summary", "")).lower():
+                        state.clarification_question = (
+                            "Le voyant orange visible sur l'équipement indique un état d'alerte "
+                            "mais ne permet pas un diagnostic certain à lui seul (Section 4). "
+                            "Pour préciser le diagnostic, veuillez fournir : "
+                            "1) le code d'alarme (ex: AL-01 à AL-04), "
+                            "2) le modèle exact de la baie SAN ou du contrôleur, "
+                            "3) le contexte du panneau (autres voyants ou alimentation)."
+                        )
+                        state.decisions.append("needs_clarification_orange_led")
+                except TimeoutError as exc:
+                    state.abstained_reason = f"Délai maximal par appel vision dépassé ({exc})."
+                    state.decisions.append("abstain_vision_timeout")
                 except Exception as exc:
                     state.uncertainties.append(
                         f"Échec de l'analyse visuelle par le modèle : {exc}"
@@ -155,17 +169,17 @@ class AgentNodes:
                     state.decisions.append("vision_analysis_failed")
 
         self._record_node(state, "analyze_request", t0)
-        return {}
+        return state
 
     # -----------------------------------------------------------------------
     # Node 3: retrieve
     # -----------------------------------------------------------------------
-    def retrieve(self, state: AgentState) -> dict[str, Any]:
+    def retrieve(self, state: AgentState) -> AgentState:
         """Retrieve technical evidence using hybrid search and RBAC pre-filtering."""
         t0 = time.perf_counter()
         if state.abstained_reason or state.clarification_question:
             self._record_node(state, "retrieve", t0)
-            return {}
+            return state
 
         res = self.searcher.search(
             text_query=state.analyzed_query,
@@ -173,11 +187,12 @@ class AgentNodes:
             search_mode="hybrid",
             top_dense=6,
             top_lexical=6,
-            top_images=4,
-            top_pages=4,
+            top_images=2,
+            top_pages=3,
+            rerank_top_n=4,
         )
 
-        evidence_items = res.get("evidence", [])
+        evidence_items = res.get("evidence", [])[:4]
         state.evidence_pool = []
         for idx, item in enumerate(evidence_items, 1):
             label = f"E{idx}"
@@ -198,17 +213,14 @@ class AgentNodes:
 
         state.decisions.append(f"retrieved_{len(state.evidence_pool)}_items")
         self._record_node(state, "retrieve", t0)
-        return {}
+        return state
 
-    # -----------------------------------------------------------------------
-    # Node 4: consult_history
-    # -----------------------------------------------------------------------
-    def consult_history(self, state: AgentState) -> dict[str, Any]:
+    def consult_history(self, state: AgentState) -> AgentState:
         """Optionally consult maintenance history if relevant to problem diagnosis."""
         t0 = time.perf_counter()
         if state.abstained_reason or state.clarification_question:
             self._record_node(state, "consult_history", t0)
-            return {}
+            return state
 
         # Look for symptoms, alarms, or incident context
         trigger_keywords = ["voyant", "alarme", "panne", "perte", "dégradation", "incident", "inc"]
@@ -221,24 +233,24 @@ class AgentNodes:
             state.decisions.append(f"consulted_history_{len(tickets)}_tickets")
 
         self._record_node(state, "consult_history", t0)
-        return {}
+        return state
 
     # -----------------------------------------------------------------------
     # Node 5: build_answer
     # -----------------------------------------------------------------------
-    def build_answer(self, state: AgentState) -> dict[str, Any]:
+    def build_answer(self, state: AgentState) -> AgentState:
         """Synthesize technical answer constrained strictly to retrieved evidence."""
         t0 = time.perf_counter()
         if state.abstained_reason or state.clarification_question:
             self._record_node(state, "build_answer", t0)
-            return {}
+            return state
 
         budget_err = self._check_budget(state)
         if budget_err:
             state.abstained_reason = budget_err
             state.decisions.append("abstain_budget_exceeded")
             self._record_node(state, "build_answer", t0)
-            return {}
+            return state
 
         # If no evidence retrieved under user groups and no visual analysis
         if not state.evidence_pool and not state.visual_analysis:
@@ -248,14 +260,15 @@ class AgentNodes:
             )
             state.decisions.append("abstain_no_evidence")
             self._record_node(state, "build_answer", t0)
-            return {}
+            return state
 
         # Format evidence list for prompt with strict XML delimiters
         evidence_lines = []
         for e in state.evidence_pool:
+            content_snippet = e.content[:700].strip()
             evidence_lines.append(
                 f"[{e.id_label}] (Document: {e.document_id}, Page: {e.page}, "
-                f"Élément: {e.element_id}):\n{e.content}"
+                f"Élément: {e.element_id}):\n{content_snippet}"
             )
         evidence_text = (
             "\n\n".join(evidence_lines) if evidence_lines else "Aucun passage textuel disponible."
@@ -286,7 +299,18 @@ class AgentNodes:
         )
 
         state.llm_call_count += 1
-        resp = self.llm.generate(prompt=user_msg, system_prompt=prompt_tpl.system_prompt)
+        try:
+            resp = self.llm.generate(prompt=user_msg, system_prompt=prompt_tpl.system_prompt)
+        except TimeoutError as exc:
+            state.abstained_reason = f"Délai maximal par appel LLM dépassé ({exc})."
+            state.decisions.append("abstain_llm_timeout")
+            self._record_node(state, "build_answer", t0)
+            return state
+        except Exception as exc:
+            state.abstained_reason = f"Erreur critique lors de la génération LLM : {exc}"
+            state.decisions.append("abstain_llm_error")
+            self._record_node(state, "build_answer", t0)
+            return state
 
         # Parse LLM JSON output
         try:
@@ -307,17 +331,14 @@ class AgentNodes:
             state.abstained_reason = "Le modèle n'a pas pu formuler de réponse concluante."
 
         self._record_node(state, "build_answer", t0)
-        return {}
+        return state
 
-    # -----------------------------------------------------------------------
-    # Node 6: verify_evidence
-    # -----------------------------------------------------------------------
-    def verify_evidence(self, state: AgentState) -> dict[str, Any]:
+    def verify_evidence(self, state: AgentState) -> AgentState:
         """Validate citations and execute post-generation safety check."""
         t0 = time.perf_counter()
         if state.abstained_reason or state.clarification_question:
             self._record_node(state, "verify_evidence", t0)
-            return {}
+            return state
 
         # 1. Post-generation safety check
         if state.raw_answer:
@@ -327,7 +348,7 @@ class AgentNodes:
                 state.abstained_reason = safety.reason
                 state.decisions.append(f"abstain_post_safety_{safety.category}")
                 self._record_node(state, "verify_evidence", t0)
-                return {}
+                return state
 
         # 2. Rule 1: Reconstruct citations STRICTLY from evidence_pool matching LLM IDs
         valid_citations: list[CitationItem] = []
@@ -391,19 +412,16 @@ class AgentNodes:
         state.decisions.append(f"verified_{len(valid_citations)}_citations")
         state.final_output = self._construct_output(state, valid_citations)
         self._record_node(state, "verify_evidence", t0)
-        return {}
+        return state
 
-    # -----------------------------------------------------------------------
-    # Node 7: decide
-    # -----------------------------------------------------------------------
-    def decide(self, state: AgentState) -> dict[str, Any]:
+    def decide(self, state: AgentState) -> AgentState:
         """Final decision node packaging structured AgentOutput."""
         t0 = time.perf_counter()
         if state.final_output is None:
             state.final_output = self._construct_output(state, citations=[])
 
         self._record_node(state, "decide", t0)
-        return {}
+        return state
 
     def _construct_output(
         self, state: AgentState, citations: list[CitationItem]

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Any, Literal
 
 from langgraph.graph import END, START, StateGraph
 
@@ -14,30 +14,55 @@ from app.agent.tools import HistoryTool
 from app.rag.search import HybridRrfSearcher
 
 
-def route_after_access(state: AgentState) -> Literal["decide", "analyze_request"]:
+def route_after_access(state: AgentState | dict[str, Any]) -> Literal["decide", "analyze_request"]:
     """Route directly to decide if access denied or safety violation."""
-    if state.abstained_reason:
+    abstained = (
+        state.get("abstained_reason") if isinstance(state, dict) else state.abstained_reason
+    )
+    if abstained:
         return "decide"
     return "analyze_request"
 
 
-def route_after_analysis(state: AgentState) -> Literal["decide", "retrieve"]:
+def route_after_analysis(state: AgentState | dict[str, Any]) -> Literal["decide", "retrieve"]:
     """Route directly to decide if clarification requested (e.g. unreadable image)."""
-    if state.clarification_question or state.abstained_reason:
+    clarif = (
+        state.get("clarification_question")
+        if isinstance(state, dict)
+        else state.clarification_question
+    )
+    abstained = (
+        state.get("abstained_reason") if isinstance(state, dict) else state.abstained_reason
+    )
+    if clarif or abstained:
         return "decide"
     return "retrieve"
 
 
-def route_after_verification(state: AgentState) -> Literal["decide", "retrieve"]:
+def route_after_verification(state: AgentState | dict[str, Any]) -> Literal["decide", "retrieve"]:
     """Evaluate if one controlled reformulation is necessary and within budget."""
-    if (
-        not state.abstained_reason
-        and not state.clarification_question
-        and not state.evidence_pool
-        and state.reformulation_count < 1
-    ):
-        state.reformulation_count += 1
-        state.decisions.append("reformulate_and_retry")
+    abstained = (
+        state.get("abstained_reason") if isinstance(state, dict) else state.abstained_reason
+    )
+    clarif = (
+        state.get("clarification_question")
+        if isinstance(state, dict)
+        else state.clarification_question
+    )
+    ev_pool = (
+        state.get("evidence_pool") if isinstance(state, dict) else state.evidence_pool
+    )
+    ref_count = (
+        state.get("reformulation_count", 0)
+        if isinstance(state, dict)
+        else state.reformulation_count
+    )
+
+    if not abstained and not clarif and not ev_pool and ref_count < 1:
+        if isinstance(state, dict):
+            state["reformulation_count"] = ref_count + 1
+        else:
+            state.reformulation_count += 1
         return "retrieve"
     return "decide"
 
@@ -140,9 +165,12 @@ class MaintiDocAgent:
         )
         result = self.app.invoke(initial_state)
 
-        # In LangGraph result can be dict or AgentState
-        final_out = result.get("final_output") if isinstance(result, dict) else result.final_output
-        if final_out is not None:
+        final_out = (
+            result.get("final_output") if isinstance(result, dict) else result.final_output
+        )
+        if isinstance(final_out, dict):
+            return AgentOutput(**final_out)
+        if isinstance(final_out, AgentOutput):
             return final_out
 
         raise RuntimeError("Agent workflow ended without producing final AgentOutput.")

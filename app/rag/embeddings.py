@@ -32,7 +32,27 @@ def resolve_huggingface_revision(model_obj: Any, model_name: str) -> str:
     if config and getattr(config, "_commit_hash", None):
         return str(config._commit_hash)
 
-    # 2. Try huggingface_hub model_info (cached or online metadata)
+    # 2. Check local Hugging Face cache refs/main (works completely offline)
+    try:
+        from huggingface_hub.constants import HUGGINGFACE_HUB_CACHE
+
+        repo_folder = f"models--{model_name.replace('/', '--')}"
+        ref_file = Path(HUGGINGFACE_HUB_CACHE) / repo_folder / "refs" / "main"
+        if ref_file.is_file():
+            commit = ref_file.read_text(encoding="utf-8").strip()
+            if commit:
+                return commit
+
+        # Check snapshots directory
+        snapshots_dir = Path(HUGGINGFACE_HUB_CACHE) / repo_folder / "snapshots"
+        if snapshots_dir.is_dir():
+            snaps = [d.name for d in snapshots_dir.iterdir() if d.is_dir()]
+            if snaps:
+                return snaps[-1]
+    except Exception:
+        pass
+
+    # 3. Try huggingface_hub model_info (cached or online metadata)
     try:
         from huggingface_hub import model_info
 
@@ -42,7 +62,7 @@ def resolve_huggingface_revision(model_obj: Any, model_name: str) -> str:
     except Exception:
         pass
 
-    # 3. Fallback to model directory snapshot folder name if available
+    # 4. Fallback to model directory snapshot folder name if available
     try:
         for mod in getattr(model_obj, "_modules", {}).values():
             mdir = getattr(mod, "model_dir", None)

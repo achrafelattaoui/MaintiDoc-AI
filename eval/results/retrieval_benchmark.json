@@ -1,0 +1,530 @@
+{
+  "metadata": {
+    "total_queries": 12,
+    "corpus_documents": 1,
+    "corpus_chunks": 18,
+    "corpus_images": 5,
+    "granularity": "page",
+    "reranker": {
+      "model_name": "BAAI/bge-reranker-v2-m3",
+      "model_version": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+    },
+    "notice": "Corpus restreint (1 manuel SAN, 18 chunks textes, 5 figures techniques). Les métriques sont indicatives et destinées à comparer les configurations à iso-périmètre."
+  },
+  "summary": {
+    "dense_only": {
+      "Top-1": 10.0,
+      "Top-1_rate": 0.8333,
+      "Recall@5": 1.0,
+      "nDCG@5": 0.9116,
+      "MRR@10": 0.8958,
+      "Duration_s": 6.54
+    },
+    "hybrid": {
+      "Top-1": 10.0,
+      "Top-1_rate": 0.8333,
+      "Recall@5": 1.0,
+      "nDCG@5": 0.8984,
+      "MRR@10": 0.8819,
+      "Duration_s": 8.36
+    },
+    "hybrid_reranked": {
+      "Top-1": 11.0,
+      "Top-1_rate": 0.9167,
+      "Recall@5": 1.0,
+      "nDCG@5": 0.9583,
+      "MRR@10": 0.9444,
+      "Duration_s": 315.26
+    },
+    "legacy": {
+      "Top-1": 10.0,
+      "Top-1_rate": 0.8333,
+      "Recall@5": 1.0,
+      "nDCG@5": 0.8912,
+      "MRR@10": 0.8708,
+      "Duration_s": 5.11
+    }
+  },
+  "details": [
+    {
+      "config": "dense_only",
+      "qid": "Q01",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 2, 7, 4, 5]",
+      "expected": "[2, 3]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q02",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 2, 6, 5, 7]",
+      "expected": "[3]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q03",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 4, 6, 2, 5]",
+      "expected": "[3]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q04",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 0.8772,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[4, 9, 5, 7, 2]",
+      "expected": "[4, 7]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q05",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 7, 6, 4, 9]",
+      "expected": "[5]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q06",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 4, 2, 6, 3]",
+      "expected": "[5]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q07",
+      "top1_match": false,
+      "recall@5": 1.0,
+      "ndcg@5": 0.6309,
+      "mrr@10": 0.5,
+      "retrieved_top5": "[7, 6, 4, 5, 3]",
+      "expected": "[6]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q08",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 7, 3, 5, 4]",
+      "expected": "[6]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q09",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 7, 6, 5, 9]",
+      "expected": "[3]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q10",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 1, 4, 8, 5]",
+      "expected": "[6]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q11",
+      "top1_match": false,
+      "recall@5": 1.0,
+      "ndcg@5": 0.4307,
+      "mrr@10": 0.25,
+      "retrieved_top5": "[4, 7, 6, 5, 2]",
+      "expected": "[5]"
+    },
+    {
+      "config": "dense_only",
+      "qid": "Q12",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[7, 6, 4, 9, 5]",
+      "expected": "[7]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q01",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 2, 4, 5, 6]",
+      "expected": "[2, 3]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q02",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 2, 6, 5, 4]",
+      "expected": "[3]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q03",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 4, 6, 2, 5]",
+      "expected": "[3]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q04",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 0.8503,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[4, 5, 2, 9, 7]",
+      "expected": "[4, 7]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q05",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 6, 4, 7, 9]",
+      "expected": "[5]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q06",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 4, 6, 2, 3]",
+      "expected": "[5]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q07",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 4, 3, 5, 7]",
+      "expected": "[6]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q08",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 3, 5, 4, 7]",
+      "expected": "[6]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q09",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 6, 5, 7, 9]",
+      "expected": "[3]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q10",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 4, 5, 1, 8]",
+      "expected": "[6]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q11",
+      "top1_match": false,
+      "recall@5": 1.0,
+      "ndcg@5": 0.5,
+      "mrr@10": 0.3333,
+      "retrieved_top5": "[4, 6, 5, 2, 7]",
+      "expected": "[5]"
+    },
+    {
+      "config": "hybrid",
+      "qid": "Q12",
+      "top1_match": false,
+      "recall@5": 1.0,
+      "ndcg@5": 0.4307,
+      "mrr@10": 0.25,
+      "retrieved_top5": "[6, 4, 5, 7, 9]",
+      "expected": "[7]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q01",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[2, 3, 7, 6, 4]",
+      "expected": "[2, 3]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q02",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 2, 6, 5, 4]",
+      "expected": "[3]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q03",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 5, 2, 6, 4]",
+      "expected": "[3]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q04",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[7, 4, 5, 9, 2]",
+      "expected": "[4, 7]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q05",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 7, 9, 6, 4]",
+      "expected": "[5]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q06",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 6, 3, 4, 2]",
+      "expected": "[5]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q07",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 4, 7, 3, 5]",
+      "expected": "[6]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q08",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 7, 5, 3, 4]",
+      "expected": "[6]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q09",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 7, 9, 6, 5]",
+      "expected": "[3]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q10",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 4, 5, 1, 8]",
+      "expected": "[6]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q11",
+      "top1_match": false,
+      "recall@5": 1.0,
+      "ndcg@5": 0.5,
+      "mrr@10": 0.3333,
+      "retrieved_top5": "[4, 7, 5, 6, 2]",
+      "expected": "[5]"
+    },
+    {
+      "config": "hybrid_reranked",
+      "qid": "Q12",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[7, 6, 4, 5, 9]",
+      "expected": "[7]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q01",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 2, 7, 4, 5]",
+      "expected": "[2, 3]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q02",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 2, 6, 5, 7]",
+      "expected": "[3]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q03",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 6, 4, 7, 2]",
+      "expected": "[3]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q04",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 0.8772,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[4, 5, 2, 7, 9]",
+      "expected": "[4, 7]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q05",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 3, 2, 7, 6]",
+      "expected": "[5]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q06",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[5, 4, 3, 2, 6]",
+      "expected": "[5]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q07",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 4, 3, 5, 7]",
+      "expected": "[6]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q08",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 3, 5, 4, 7]",
+      "expected": "[6]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q09",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[3, 6, 4, 7, 5]",
+      "expected": "[3]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q10",
+      "top1_match": true,
+      "recall@5": 1.0,
+      "ndcg@5": 1.0,
+      "mrr@10": 1.0,
+      "retrieved_top5": "[6, 4, 5, 1, 7]",
+      "expected": "[6]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q11",
+      "top1_match": false,
+      "recall@5": 1.0,
+      "ndcg@5": 0.4307,
+      "mrr@10": 0.25,
+      "retrieved_top5": "[6, 4, 2, 5, 3]",
+      "expected": "[5]"
+    },
+    {
+      "config": "legacy",
+      "qid": "Q12",
+      "top1_match": false,
+      "recall@5": 1.0,
+      "ndcg@5": 0.3869,
+      "mrr@10": 0.2,
+      "retrieved_top5": "[6, 4, 5, 3, 7]",
+      "expected": "[7]"
+    }
+  ]
+}
