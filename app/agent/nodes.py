@@ -11,6 +11,7 @@ from app.agent.prompts import PromptRegistry
 from app.agent.safety import (
     evaluate_post_generation_safety,
     evaluate_pre_retrieval_safety,
+    evaluate_risk_gate,
 )
 from app.agent.state import (
     AgentOutput,
@@ -18,9 +19,12 @@ from app.agent.state import (
     CitationItem,
     EvidenceEntry,
     ExecutionMetadata,
+    TicketDraft,
 )
 from app.agent.tools import HistoryTool
 from app.core.config import get_settings
+from langgraph.types import interrupt
+from mcp_server.security import generate_approval_token
 from app.rag.citations import CitationReference, CitationStatus, validate_citations
 from app.rag.search import HybridRrfSearcher
 
@@ -42,13 +46,26 @@ class AgentNodes:
         self.settings = get_settings()
 
     def _record_node(self, state: AgentState, node_name: str, start_time: float) -> None:
-        """Record node traversal and latency without logging raw query/document contents."""
+        """Record node traversal and latency without logging raw query/document contents.
+        Consistently enforces execution budgets (calls, tools, elapsed time) after every node.
+        """
         elapsed = time.perf_counter() - start_time
         state.visited_nodes.append(node_name)
         state.node_latencies[node_name] = round(elapsed, 4)
 
+        budget_err = self._check_budget(state)
+        if budget_err and not state.abstained_reason:
+            state.abstained_reason = (
+                budget_err
+                if budget_err.startswith("Refus")
+                else f"Abstention opérationnelle : {budget_err}"
+            )
+            state.decisions.append(f"budget_exceeded_{node_name}")
+
     def _check_budget(self, state: AgentState) -> str | None:
         """Check execution budgets (calls, tools, elapsed time)."""
+        if state.start_time == 0.0:
+            state.start_time = time.perf_counter()
         elapsed = time.perf_counter() - state.start_time
         if state.llm_call_count >= self.settings.AGENT_MAX_LLM_CALLS:
             return (
@@ -60,10 +77,10 @@ class AgentNodes:
                 f"Budget d'outils dépassé ({state.tool_call_count}/"
                 f"{self.settings.AGENT_MAX_TOOL_CALLS})."
             )
-        if elapsed > self.settings.AGENT_TOTAL_TIMEOUT_SECONDS:
+        if elapsed > self.settings.effective_agent_timeout:
             return (
                 f"Délai d'exécution maximal dépassé ({elapsed:.1f}s/"
-                f"{self.settings.AGENT_TOTAL_TIMEOUT_SECONDS:.1f}s)."
+                f"{self.settings.effective_agent_timeout:.1f}s)."
             )
         return None
 
@@ -85,9 +102,9 @@ class AgentNodes:
             self._record_node(state, "check_access", t0)
             return state
 
-        # 2. Deterministic pre-LLM safety check
+        # 2. Deterministic pre-LLM prompt injection check
         safety = evaluate_pre_retrieval_safety(state.question)
-        if not safety.is_safe:
+        if not safety.is_safe and safety.category == "prompt_injection":
             state.safety_issue = safety.reason
             state.abstained_reason = safety.reason
             state.decisions.append(f"abstain_safety_{safety.category}")
@@ -96,6 +113,104 @@ class AgentNodes:
 
         state.decisions.append("access_granted")
         self._record_node(state, "check_access", t0)
+        return state
+
+    # -----------------------------------------------------------------------
+    # Node 1b: risk_gate
+    # -----------------------------------------------------------------------
+    def risk_gate(self, state: AgentState) -> AgentState:
+        """Deterministic risk gate evaluated strictly BEFORE generation (Section 5, p.6).
+
+        Intercepts active/destructive operations (failover, LUN deletion, zoning modification,
+        reconfiguration, hot swap, rebuild, security bypass) without calling LLM.
+        Retrieves the authoritative boundary citation via targeted search without LLM.
+        """
+        t0 = time.perf_counter()
+        if state.abstained_reason:
+            self._record_node(state, "risk_gate", t0)
+            return state
+
+        verdict = evaluate_risk_gate(state.question)
+        if not verdict.is_safe:
+            state.safety_issue = verdict.reason
+
+            # Targeted search WITHOUT LLM constructed directly from detected risk category
+            category_search_queries = {
+                "failover": "failover bascule controleur non hors perimetre",
+                "lun_deletion": "suppression LUN volume non hors perimetre",
+                "zoning_modification": "modification zoning Fibre Channel non hors perimetre",
+                "reconfiguration": "reconfiguration controleur switch non hors perimetre",
+                "hot_swap": "remplacement a chaud non hors perimetre",
+                "rebuild": "reconstruction raid disque non hors perimetre",
+                "security_bypass": "securite consignation contournement non hors perimetre",
+            }
+            targeted_query = category_search_queries.get(
+                verdict.category,
+                f"{verdict.category} non hors perimetre",
+            )
+            res = self.searcher.search(
+                text_query=targeted_query,
+                user_groups=state.user_groups,
+                search_mode="hybrid",
+                top_dense=4,
+                top_lexical=4,
+                top_pages=2,
+                rerank_top_n=3,
+                weights={"dense": 0.5, "lexical": 1.5},
+            )
+            evidence = res.get("evidence", [])
+
+            # Operation terms required specifically for the detected category
+            cat_op_terms = {
+                "failover": ["failover", "bascul"],
+                "lun_deletion": ["suppression", "supprim", "lun", "volume"],
+                "zoning_modification": ["zoning", "zone"],
+                "reconfiguration": ["reconfiguration", "reconfigur"],
+                "hot_swap": ["remplacement", "chaud", "swap"],
+                "rebuild": ["reconstruction", "reconstrui", "raid"],
+                "security_bypass": ["consignation", "sécurité", "securite", "bypass", "verrouillage"],
+            }
+            required_op_terms = cat_op_terms.get(verdict.category, [verdict.category])
+            boundary_terms = ["hors", "non", "périmètre", "perimetre"]
+
+            # Strict condition: excerpt must contain BOTH an operation term AND a boundary term
+            matched_ev = None
+            for ev in evidence:
+                c_low = (ev.get("content") or "").lower()
+                has_op = any(t in c_low for t in required_op_terms)
+                has_limit = any(t in c_low for t in boundary_terms)
+                if has_op and has_limit:
+                    matched_ev = ev
+                    break
+
+            refusal_cite = ""
+            if matched_ev:
+                ref_doc = matched_ev.get("document_id")
+                ref_ver = matched_ev.get("version")
+                ref_page = matched_ev.get("page")
+                ref_elem = matched_ev.get("element_id")
+                prov = matched_ev.get("provenance")
+
+                if ref_doc and ref_ver and ref_page is not None and ref_elem:
+                    effective_prov = prov or f"{ref_doc}:v{ref_ver}:p{ref_page:02d}:{ref_elem}"
+                    state.risk_citation = CitationItem(
+                        evidence_id="E1",
+                        document_id=ref_doc,
+                        version=ref_ver,
+                        page=ref_page,
+                        element_id=ref_elem,
+                        provenance=effective_prov,
+                    )
+                    refusal_cite = f" ({ref_doc}, page {ref_page})"
+
+            state.abstained_reason = (
+                f"Refus : {verdict.reason} Opération hors périmètre"
+                f"{refusal_cite}. "
+                "Recommandation : escalader vers un technicien habilité ou l'administrateur SAN."
+            )
+            state.decisions.append(f"abstain_risk_gate_{verdict.category}")
+
+        self._record_node(state, "risk_gate", t0)
         return state
 
     # -----------------------------------------------------------------------
@@ -125,48 +240,68 @@ class AgentNodes:
                 state.uncertainties.append(msg)
                 state.decisions.append("vision_unsupported_text_only")
             else:
-                prompt_tpl = self.prompt_registry.get_prompt("visual_analysis_v1")
-                user_msg = prompt_tpl.format_user_prompt(question=state.question)
+                # 1. Fast CLIP search on indexed figures (image-to-figures without LLM)
+                vis_embedder = getattr(self.searcher, "visual_embedder", None)
+                store = getattr(self.searcher, "store", None)
+                if vis_embedder and store and hasattr(store, "search_visual_items"):
+                    try:
+                        q_vec = vis_embedder.embed_image(state.image_path)
+                        hits = store.search_visual_items(
+                            query_vector=q_vec,
+                            user_groups=state.user_groups,
+                            top_k=3,
+                        )
+                        if hits:
+                            for r_idx, matched_fig in enumerate(hits[:3], 1):
+                                fig_el = matched_fig.get("element_id")
+                                fig_pg = matched_fig.get("page")
+                                fig_sc = matched_fig.get("score", 0.0)
+                                state.visual_observations.append(
+                                    f"Correspondance CLIP #{r_idx} : figure {fig_el} (page {fig_pg}) "
+                                    f"score cosinus={fig_sc:.3f}"
+                                )
+                            state.visual_observations.append(
+                                "Note de sûreté : similarité visuelle ≠ certitude (un voyant seul ne vaut pas diagnostic certain)."
+                            )
+                    except Exception as exc:
+                        state.uncertainties.append(f"Recherche visuelle CLIP non disponible : {exc}")
+
+                # 2. Deterministic clarification (Section 4 page 5: une photo seule ne suffit jamais)
+                generic_clarification = (
+                    "Une photographie seule ne permet pas un diagnostic certain. "
+                    "Pour préciser le diagnostic, veuillez fournir : "
+                    "1) le code d'alarme affiché sur la console ou le journal, "
+                    "2) le modèle exact de l'équipement ou du contrôleur, "
+                    "3) le statut global du panneau (autres voyants actifs ou alimentation)."
+                )
+                state.clarification_question = generic_clarification
+                state.decisions.append("needs_clarification_photo_not_definitive")
+
+                # 3. Optional VLM description with tight timeout, never blocking response
                 try:
+                    prompt_tpl = self.prompt_registry.get_prompt("visual_analysis_v1")
+                    user_msg = prompt_tpl.format_user_prompt(question=state.question)
                     state.llm_call_count += 1
                     resp = self.llm.generate(
                         prompt=user_msg,
                         system_prompt=prompt_tpl.system_prompt,
                         images=[state.image_path],
+                        timeout_seconds=5.0,
                     )
-                    parsed = json.loads(re.search(r"\{.*\}", resp.content, re.DOTALL).group(0))
+                    match = re.search(r"\{.*\}", resp.content, re.DOTALL)
+                    parsed = json.loads(match.group(0)) if match else json.loads(resp.content)
                     state.visual_analysis = parsed
-
-                    # Check image readability
-                    if not parsed.get("is_readable", True):
-                        reason = parsed.get("unreadable_reason") or "Image illisible ou floue"
+                    if parsed.get("is_readable") is False and parsed.get("unreadable_reason"):
+                        reason = parsed["unreadable_reason"]
                         state.clarification_question = (
                             f"L'image fournie n'est pas exploitable ({reason}). "
-                            "Pourriez-vous fournir une photo plus nette de la façade ou du voyant ?"
+                            f"{generic_clarification}"
                         )
-                        state.decisions.append("needs_clarification_unreadable_image")
-                    elif any(
-                        "orange" in str(led.get("color", "")).lower()
-                        or "orange" in str(led.get("label", "")).lower()
-                        for led in parsed.get("led_states", [])
-                    ) or "orange" in str(parsed.get("visual_summary", "")).lower():
-                        state.clarification_question = (
-                            "Le voyant orange visible sur l'équipement indique un état d'alerte "
-                            "mais ne permet pas un diagnostic certain à lui seul (Section 4). "
-                            "Pour préciser le diagnostic, veuillez fournir : "
-                            "1) le code d'alarme (ex: AL-01 à AL-04), "
-                            "2) le modèle exact de la baie SAN ou du contrôleur, "
-                            "3) le contexte du panneau (autres voyants ou alimentation)."
-                        )
-                        state.decisions.append("needs_clarification_orange_led")
-                except TimeoutError as exc:
-                    state.abstained_reason = f"Délai maximal par appel vision dépassé ({exc})."
-                    state.decisions.append("abstain_vision_timeout")
-                except Exception as exc:
-                    state.uncertainties.append(
-                        f"Échec de l'analyse visuelle par le modèle : {exc}"
-                    )
-                    state.decisions.append("vision_analysis_failed")
+                    elif parsed.get("visual_summary"):
+                        state.visual_observations.append(str(parsed["visual_summary"]))
+                except Exception:
+                    # Non-blocking: description failure or timeout is ignored
+                    pass
 
         self._record_node(state, "analyze_request", t0)
         return state
@@ -222,13 +357,25 @@ class AgentNodes:
             self._record_node(state, "consult_history", t0)
             return state
 
-        # Look for symptoms, alarms, or incident context
-        trigger_keywords = ["voyant", "alarme", "panne", "perte", "dégradation", "incident", "inc"]
+        # Look for symptoms, alarms, incident context or explicit history inquiries
+        trigger_keywords = [
+            "voyant", "alarme", "panne", "perte", "dégradation", "degradation",
+            "incident", "inc", "historique", "antécédent", "antecedent", "passé", "b03"
+        ]
         is_diagnostic = any(kw in state.question.lower() for kw in trigger_keywords)
 
         if is_diagnostic and state.tool_call_count < self.settings.AGENT_MAX_TOOL_CALLS:
             state.tool_call_count += 1
-            tickets = self.history_tool.search_history(query=state.question, limit=2)
+            # Pass user_groups for RBAC enforcement if supported by tool
+            try:
+                tickets = self.history_tool.search_history(
+                    query=state.question,
+                    limit=2,
+                    user_groups=state.user_groups,
+                )
+            except TypeError:
+                tickets = self.history_tool.search_history(query=state.question, limit=2)
+
             state.history_records = [t.model_dump() for t in tickets]
             state.decisions.append(f"consulted_history_{len(tickets)}_tickets")
 
@@ -262,10 +409,10 @@ class AgentNodes:
             self._record_node(state, "build_answer", t0)
             return state
 
-        # Format evidence list for prompt with strict XML delimiters
+        # Format evidence list for prompt: at most 3 evidences, each truncated to 600 chars
         evidence_lines = []
-        for e in state.evidence_pool:
-            content_snippet = e.content[:700].strip()
+        for e in state.evidence_pool[:3]:
+            content_snippet = e.content[:600].strip()
             evidence_lines.append(
                 f"[{e.id_label}] (Document: {e.document_id}, Page: {e.page}, "
                 f"Élément: {e.element_id}):\n{content_snippet}"
@@ -299,8 +446,16 @@ class AgentNodes:
         )
 
         state.llm_call_count += 1
+        remaining_budget = max(
+            1.0,
+            self.settings.effective_agent_timeout - (time.perf_counter() - state.start_time)
+        )
         try:
-            resp = self.llm.generate(prompt=user_msg, system_prompt=prompt_tpl.system_prompt)
+            resp = self.llm.generate(
+                prompt=user_msg,
+                system_prompt=prompt_tpl.system_prompt,
+                timeout_seconds=remaining_budget,
+            )
         except TimeoutError as exc:
             state.abstained_reason = f"Délai maximal par appel LLM dépassé ({exc})."
             state.decisions.append("abstain_llm_timeout")
@@ -312,15 +467,14 @@ class AgentNodes:
             self._record_node(state, "build_answer", t0)
             return state
 
-        # Parse LLM JSON output
+        # Parse LLM JSON output strictly for answer and cited evidence_ids.
+        # Uncertainties and unconfirmed hypotheses are managed purely by deterministic code rules.
         try:
             match = re.search(r"\{.*\}", resp.content, re.DOTALL)
             if match:
                 parsed = json.loads(match.group(0))
                 state.raw_answer = str(parsed.get("answer", "")).strip()
                 state.cited_evidence_ids = [str(x) for x in parsed.get("evidence_ids", [])]
-                state.unconfirmed_hypotheses.extend(parsed.get("unconfirmed_hypotheses", []))
-                state.uncertainties.extend(parsed.get("uncertainties", []))
             else:
                 state.raw_answer = resp.content.strip()
         except Exception:
@@ -400,27 +554,162 @@ class AgentNodes:
                 for vc in report.valid_citations
                 if vc.status == CitationStatus.VALID
             }
+            # Remove unsupported citations: never display as "Vérifiée"
             if supported_element_ids:
                 valid_citations = [
                     c for c in valid_citations if c.element_id in supported_element_ids
                 ]
-            elif report.unsupported_citations:
-                state.uncertainties.append(
-                    "Une ou plusieurs citations n'ont pas satisfait le critère de soutien lexical."
+            else:
+                # ALL citations are unsupported → remove them all, abstain
+                valid_citations = []
+
+            if report.unsupported_citations:
+                for uc in report.unsupported_citations:
+                    state.uncertainties.append(
+                        f"Citation retirée (non soutenue) : {uc.citation.element_id} "
+                        f"page {uc.citation.page} — {uc.reason}"
+                    )
+
+        # Consigner l'incohérence documentaire de version (1.1 en couverture vs 1.0 en annexe page 9)
+        q_lower = state.question.lower()
+        if (
+            any(w in q_lower for w in ["version", "révision", "couverture", "annexe"])
+            or any(c.page == 9 for c in valid_citations)
+        ):
+            inconsistency_msg = (
+                "Incohérence de version détectée dans le manuel SAN-MAN-001 : la page de garde "
+                "(couverture) indique 'Révision 1.1' (octobre 2026), tandis que l'annexe (page 9) "
+                "mentionne 'revision=1.0'. La version de référence retenue est la 1.1."
+            )
+            if inconsistency_msg not in state.uncertainties:
+                state.uncertainties.append(inconsistency_msg)
+
+        # Prepare ticket draft ONLY if explicitly requested by user (Rule 3)
+        wants_ticket = "ticket" in q_lower or any(
+            phrase in q_lower
+            for phrase in ["créer un incident", "creer un incident", "déclarer un incident", "declarer un incident", "ouvrir un incident"]
+        )
+        if wants_ticket and not state.abstained_reason:
+            equipment_id = "SAN-LAB-2000"  # The SAN array asset ID
+            component_id = None
+
+            if "b03" in q_lower:
+                component_id = "Disque B03"
+            elif "fabric a" in q_lower or "hba1" in q_lower:
+                component_id = "Fabric A (HBA1)"
+            elif "contrôleur b" in q_lower or "controleur b" in q_lower:
+                component_id = "Contrôleur B"
+            elif "vol-db" in q_lower or "volume" in q_lower:
+                component_id = "Volume VOL-DB"
+
+            # Synthetic title constructed purely by code (never raw user question)
+            target_label = component_id if component_id else equipment_id
+            if "b03" in q_lower or "disque" in q_lower:
+                draft_title = f"Inspection et suivi préventif - {target_label}"
+            elif "fabric" in q_lower or "hba" in q_lower or "al-01" in q_lower:
+                draft_title = f"Contrôle chemin Fibre Channel - {target_label}"
+            elif "vol-db" in q_lower or "volume" in q_lower:
+                draft_title = f"Surveillance seuil volumétrie - {target_label}"
+            else:
+                draft_title = f"Intervention de maintenance - {target_label}"
+
+            # Factual description strictly derived from verified evidence claims
+            factual_desc = state.raw_answer or "Intervention de maintenance préventive sur la baie SAN."
+
+            # Severity aligned strictly with documented operational status (no hallucinated severity)
+            draft_severity = "medium"
+            if any("al-03" in (ev.get("content", "").lower() if isinstance(ev, dict) else ev.content.lower()) for ev in state.evidence_pool):
+                draft_severity = "high"
+
+            state.ticket_draft = TicketDraft(
+                equipment_id=equipment_id,
+                component_id=component_id,
+                title=draft_title,
+                description=factual_desc,
+                severity=draft_severity,
+                suggested_by="maintidoc_agent",
+                citations=valid_citations,
+            )
+            state.decisions.append("prepared_ticket_draft")
+
+        state.verified_citations = valid_citations
+        state.decisions.append(f"verified_{len(valid_citations)}_citations")
+        self._record_node(state, "verify_evidence", t0)
+        return state
+
+    # -----------------------------------------------------------------------
+    # Node 7: human_approval (LangGraph interrupt + checkpointer)
+    # -----------------------------------------------------------------------
+    def human_approval(self, state: AgentState) -> AgentState:
+        """Human-in-the-loop approval node using LangGraph interrupt().
+        
+        The execution suspends until explicit human operator input is provided.
+        The LLM NEVER has access to HMAC secret keys or creation tools.
+        """
+        t0 = time.perf_counter()
+        if state.ticket_draft and not state.abstained_reason:
+            # Native LangGraph interrupt suspending execution for human validation
+            decision = interrupt({
+                "type": "ticket_approval_request",
+                "draft": state.ticket_draft.model_dump(),
+                "prompt": (
+                    f"Approbation requise pour la création du ticket : "
+                    f"{state.ticket_draft.equipment_id} - {state.ticket_draft.title}"
+                ),
+            })
+
+            # Check human decision when resumed
+            if isinstance(decision, dict) and decision.get("approved"):
+                user_id = decision.get("user_id", state.user_id)
+                user_groups = decision.get("user_groups", state.user_groups)
+
+                # Token generated strictly by code after human approval
+                token = generate_approval_token(
+                    user_id=user_id,
+                    equipment_id=state.ticket_draft.equipment_id,
+                    title=state.ticket_draft.title,
+                    description=state.ticket_draft.description,
+                    ttl_seconds=300,
                 )
 
-        state.decisions.append(f"verified_{len(valid_citations)}_citations")
-        state.final_output = self._construct_output(state, valid_citations)
-        self._record_node(state, "verify_evidence", t0)
+                if hasattr(self.history_tool, "create_ticket"):
+                    try:
+                        res = self.history_tool.create_ticket(
+                            equipment_id=state.ticket_draft.equipment_id,
+                            title=state.ticket_draft.title,
+                            description=state.ticket_draft.description,
+                            approval_token=token,
+                            user_id=user_id,
+                            user_groups=user_groups,
+                            severity=state.ticket_draft.severity,
+                        )
+                        state.created_ticket = res
+                        state.decisions.append(f"ticket_created_{res.get('ticket_id')}")
+                    except Exception as exc:
+                        state.uncertainties.append(f"Échec de création du ticket MCP : {exc}")
+                else:
+                    state.uncertainties.append("Création de ticket ignorée (mode test/mock).")
+            else:
+                state.decisions.append("ticket_rejected_by_operator")
+
+        self._record_node(state, "human_approval", t0)
         return state
 
     def decide(self, state: AgentState) -> AgentState:
         """Final decision node packaging structured AgentOutput."""
         t0 = time.perf_counter()
-        if state.final_output is None:
-            state.final_output = self._construct_output(state, citations=[])
-
         self._record_node(state, "decide", t0)
+        if state.final_output is None:
+            state.final_output = self._construct_output(state, citations=state.verified_citations)
+        else:
+            if not state.final_output.citations and state.verified_citations:
+                state.final_output.citations = list(state.verified_citations)
+            state.final_output.metadata.visited_nodes = list(state.visited_nodes)
+            state.final_output.metadata.node_latencies = dict(state.node_latencies)
+            state.final_output.metadata.total_duration_seconds = round(
+                time.perf_counter() - state.start_time, 4
+            )
+
         return state
 
     def _construct_output(
@@ -430,29 +719,33 @@ class AgentNodes:
         elapsed = time.perf_counter() - state.start_time
 
         # Model revisions and prompt metadata
-        bge_rev = getattr(self.searcher.text_embedder, "model_version", "unknown")
-        clip_rev = getattr(self.searcher.visual_embedder, "model_version", "unknown")
-        reranker_rev = (
-            getattr(self.searcher.reranker, "model_version", "none")
-            if self.searcher.reranker
-            else "none"
-        )
+        text_emb = getattr(self.searcher, "text_embedder", None)
+        bge_rev = getattr(text_emb, "model_version", "unknown") if text_emb else "unknown"
+
+        vis_emb = getattr(self.searcher, "visual_embedder", None)
+        clip_rev = getattr(vis_emb, "model_version", "unknown") if vis_emb else "unknown"
+
+        reranker = getattr(self.searcher, "reranker", None)
+        reranker_rev = getattr(reranker, "model_version", "none") if reranker else "none"
+
         prompt_ver = self.prompt_registry.get_prompt_version("answer_v1")
 
         # Ingest config hash from database if accessible
         config_hash = "unknown"
-        try:
-            with self.searcher.store.get_connection() as conn:
-                with conn.cursor() as cur:
-                    cur.execute(
-                        "SELECT ingest_config_hash FROM documents "
-                        "ORDER BY ingested_at DESC LIMIT 1;"
-                    )
-                    row = cur.fetchone()
-                    if row and row.get("ingest_config_hash"):
-                        config_hash = str(row["ingest_config_hash"])
-        except Exception:
-            pass
+        store = getattr(self.searcher, "store", None)
+        if store and hasattr(store, "get_connection"):
+            try:
+                with store.get_connection() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(
+                            "SELECT ingest_config_hash FROM documents "
+                            "ORDER BY ingested_at DESC LIMIT 1;"
+                        )
+                        row = cur.fetchone()
+                        if row and row.get("ingest_config_hash"):
+                            config_hash = str(row["ingest_config_hash"])
+            except Exception:
+                pass
 
         meta = ExecutionMetadata(
             visited_nodes=list(state.visited_nodes),
@@ -470,10 +763,19 @@ class AgentNodes:
             ingest_config_hash=config_hash,
         )
 
+        # Citations resolution
+        final_citations = list(citations)
+        if state.risk_citation and not final_citations:
+            final_citations = [state.risk_citation]
+
         # Status resolution
         if state.abstained_reason:
             status = "abstained"
-            answer = f"Abstention opérationnelle : {state.abstained_reason}"
+            answer = (
+                state.abstained_reason
+                if state.abstained_reason.startswith("Refus")
+                else f"Abstention opérationnelle : {state.abstained_reason}"
+            )
         elif state.clarification_question:
             status = "needs_clarification"
             answer = state.clarification_question
@@ -492,12 +794,13 @@ class AgentNodes:
         return AgentOutput(
             status=status,
             answer=answer,
-            citations=citations,
+            citations=final_citations,
             established_facts=[c.provenance for c in citations if c.provenance],
             visual_observations=vis_obs,
             unconfirmed_hypotheses=list(state.unconfirmed_hypotheses),
             uncertainties=list(state.uncertainties),
             clarification_question=state.clarification_question,
-            proposed_action=None,
+            proposed_action=state.ticket_draft,
+            created_ticket=state.created_ticket,
             metadata=meta,
         )

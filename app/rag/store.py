@@ -330,7 +330,7 @@ class PgVectorStore:
             SELECT
                 c.id,
                 c.document_id,
-                COALESCE(c.metadata->>'version', '1.0') AS version,
+                COALESCE(c.metadata->>'version', '1.1') AS version,
                 c.page,
                 c.element_id,
                 c.element_type,
@@ -378,24 +378,38 @@ class PgVectorStore:
             return []
 
         clean_query = query_text.strip()
+        # Generic natural-language question handling: extract non-stopword tokens for OR fallback
+        stop_words = {
+            "quel", "quelle", "quels", "quelles", "comment", "pourquoi", "quand", "qui", "que", "quoi", "où", "ou",
+            "est", "sont", "le", "la", "les", "un", "une", "des", "du", "de", "d", "l", "en", "a", "au", "aux",
+            "par", "pour", "sur", "dans", "avec", "sans", "sous", "ce", "cet", "cette", "ces"
+        }
+        tokens = [t.strip("?.,!;:'\"") for t in clean_query.split() if t.strip("?.,!;:'\"")]
+        meaningful = [t for t in tokens if t.lower() not in stop_words]
+        or_query = " OR ".join(meaningful) if meaningful else clean_query
+
         sql = """
             WITH q AS (
                 SELECT
                     websearch_to_tsquery('french', %(query)s) AS q_fr,
-                    plainto_tsquery('simple', %(query)s) AS q_simple
+                    plainto_tsquery('simple', %(query)s) AS q_simple,
+                    websearch_to_tsquery('french', %(or_query)s) AS q_or_fr,
+                    websearch_to_tsquery('simple', %(or_query)s) AS q_or_simple
             )
             SELECT
                 c.id,
                 c.document_id,
-                COALESCE(c.metadata->>'version', '1.0') AS version,
+                COALESCE(c.metadata->>'version', '1.1') AS version,
                 c.page,
                 c.element_id,
                 c.element_type,
                 c.content,
                 c.access_groups,
                 (
-                    COALESCE(ts_rank_cd(c.tsv_fr, q.q_fr, 32), 0.0) * 1.0 +
-                    COALESCE(ts_rank_cd(c.tsv_simple, q.q_simple, 32), 0.0) * 0.8
+                    COALESCE(ts_rank_cd(c.tsv_fr, q.q_fr, 32), 0.0) * 2.0 +
+                    COALESCE(ts_rank_cd(c.tsv_simple, q.q_simple, 32), 0.0) * 1.5 +
+                    COALESCE(ts_rank_cd(c.tsv_fr, q.q_or_fr, 32), 0.0) * 1.0 +
+                    COALESCE(ts_rank_cd(c.tsv_simple, q.q_or_simple, 32), 0.0) * 0.8
                 ) AS score,
                 c.metadata
             FROM text_chunks c, q
@@ -403,7 +417,9 @@ class PgVectorStore:
               AND c.element_type != 'evaluation_material'
               AND (
                   (q.q_fr != ''::tsquery AND c.tsv_fr @@ q.q_fr) OR
-                  (q.q_simple != ''::tsquery AND c.tsv_simple @@ q.q_simple)
+                  (q.q_simple != ''::tsquery AND c.tsv_simple @@ q.q_simple) OR
+                  (q.q_or_fr != ''::tsquery AND c.tsv_fr @@ q.q_or_fr) OR
+                  (q.q_or_simple != ''::tsquery AND c.tsv_simple @@ q.q_or_simple)
               )
             ORDER BY score DESC
             LIMIT %(top_k)s;
@@ -414,6 +430,7 @@ class PgVectorStore:
                     sql,
                     {
                         "query": clean_query,
+                        "or_query": or_query,
                         "user_groups": user_groups,
                         "top_k": top_k,
                     },
@@ -444,7 +461,7 @@ class PgVectorStore:
             SELECT
                 i.id,
                 i.document_id,
-                COALESCE(i.metadata->>'version', '1.0') AS version,
+                COALESCE(i.metadata->>'version', '1.1') AS version,
                 i.page,
                 i.element_id,
                 i.element_type,

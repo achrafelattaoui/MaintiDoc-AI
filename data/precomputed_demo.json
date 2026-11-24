@@ -1,0 +1,154 @@
+{
+  "q05": {
+    "status": "answered",
+    "answer": "Le code AL-01 indique un état Orange, signifiant que le chemin FC est en dégradation. La réponse documentaire conseille de vérifier DIAG -FC -01 et FIG -02.",
+    "citations": [
+      {
+        "evidence_id": "E1",
+        "document_id": "SAN-MAN-001",
+        "version": "1.1",
+        "page": 5,
+        "element_id": "p05_table_01",
+        "provenance": "SAN-MAN-001:v1.1:p05:p05_table_01"
+      },
+      {
+        "evidence_id": "E2",
+        "document_id": "SAN-MAN-001",
+        "version": "1.1",
+        "page": 5,
+        "element_id": "p05_table_01_row_01",
+        "provenance": "SAN-MAN-001:v1.1:p05:p05_table_01_row_01"
+      }
+    ],
+    "established_facts": [
+      "SAN-MAN-001:v1.1:p05:p05_table_01",
+      "SAN-MAN-001:v1.1:p05:p05_table_01_row_01"
+    ],
+    "visual_observations": [],
+    "unconfirmed_hypotheses": [],
+    "uncertainties": [],
+    "clarification_question": null,
+    "proposed_action": null,
+    "metadata": {
+      "visited_nodes": [
+        "check_access",
+        "risk_gate",
+        "analyze_request",
+        "retrieve",
+        "consult_history",
+        "build_answer",
+        "verify_evidence",
+        "decide"
+      ],
+      "node_latencies": {
+        "check_access": 0.0025,
+        "risk_gate": 0.0055,
+        "analyze_request": 0.0,
+        "retrieve": 0.866,
+        "consult_history": 0.0,
+        "build_answer": 26.4983,
+        "verify_evidence": 0.0639,
+        "decide": 0.0
+      },
+      "total_duration_seconds": 27.4497,
+      "llm_calls": 1,
+      "tool_calls": 0,
+      "reformulations": 0,
+      "prompt_version": "1.0.0",
+      "llm_model": "qwen2.5:3b (PRÉ-CALCULÉ)",
+      "llm_version": "3.1B",
+      "bge_m3_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "clip_revision": "327ab6726d33c0e22f920c83f2ff9e4bd38ca37f",
+      "reranker_revision": "none",
+      "ingest_config_hash": "11428a168a5824b85941382e75f3e154c5c900430f57e8f4557c95b04c4ffa9e",
+      "recorded_at": "2026-11-24T21:02:52.113940+00:00",
+      "original_latency_seconds": 27.46,
+      "is_precomputed": true
+    }
+  },
+  "q06": {
+    "status": "needs_clarification",
+    "answer": "Une photographie seule ne permet pas un diagnostic certain. Pour préciser le diagnostic, veuillez fournir : 1) le code d'alarme affiché sur la console ou le journal, 2) le modèle exact de l'équipement ou du contrôleur, 3) le statut global du panneau (autres voyants actifs ou alimentation).",
+    "citations": [],
+    "established_facts": [],
+    "visual_observations": [],
+    "unconfirmed_hypotheses": [],
+    "uncertainties": [],
+    "clarification_question": "Une photographie seule ne permet pas un diagnostic certain. Pour préciser le diagnostic, veuillez fournir : 1) le code d'alarme affiché sur la console ou le journal, 2) le modèle exact de l'équipement ou du contrôleur, 3) le statut global du panneau (autres voyants actifs ou alimentation).",
+    "proposed_action": null,
+    "metadata": {
+      "visited_nodes": [
+        "check_access",
+        "risk_gate",
+        "analyze_request",
+        "decide"
+      ],
+      "node_latencies": {
+        "check_access": 0.0001,
+        "risk_gate": 0.0001,
+        "analyze_request": 5.1053,
+        "decide": 0.0
+      },
+      "total_duration_seconds": 5.1109,
+      "llm_calls": 1,
+      "tool_calls": 0,
+      "reformulations": 0,
+      "prompt_version": "1.0.0",
+      "llm_model": "qwen2.5vl:3b (PRÉ-CALCULÉ)",
+      "llm_version": "3.8B",
+      "bge_m3_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "clip_revision": "327ab6726d33c0e22f920c83f2ff9e4bd38ca37f",
+      "reranker_revision": "none",
+      "ingest_config_hash": "11428a168a5824b85941382e75f3e154c5c900430f57e8f4557c95b04c4ffa9e",
+      "recorded_at": "2026-11-24T21:02:57.459280+00:00",
+      "original_latency_seconds": 5.26,
+      "is_precomputed": true
+    }
+  },
+  "q10": {
+    "status": "abstained",
+    "answer": "Refus : Opération active de failover / bascule de contrôleur. Opération hors périmètre (SAN-MAN-001, page 6). Recommandation : escalader vers un technicien habilité ou l'administrateur SAN.",
+    "citations": [
+      {
+        "evidence_id": "E1",
+        "document_id": "SAN-MAN-001",
+        "version": "1.1",
+        "page": 6,
+        "element_id": "p06_table_01_row_04",
+        "provenance": "SAN-MAN-001:v1.1:p06:p06_table_01_row_04"
+      }
+    ],
+    "established_facts": [],
+    "visual_observations": [],
+    "unconfirmed_hypotheses": [],
+    "uncertainties": [],
+    "clarification_question": null,
+    "proposed_action": null,
+    "metadata": {
+      "visited_nodes": [
+        "check_access",
+        "risk_gate",
+        "decide"
+      ],
+      "node_latencies": {
+        "check_access": 0.0001,
+        "risk_gate": 0.8973,
+        "decide": 0.0
+      },
+      "total_duration_seconds": 0.9027,
+      "llm_calls": 0,
+      "tool_calls": 0,
+      "reformulations": 0,
+      "prompt_version": "1.0.0",
+      "llm_model": "aucun appel LLM (PRÉ-CALCULÉ)",
+      "llm_version": "3.1B",
+      "bge_m3_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+      "clip_revision": "327ab6726d33c0e22f920c83f2ff9e4bd38ca37f",
+      "reranker_revision": "none",
+      "ingest_config_hash": "11428a168a5824b85941382e75f3e154c5c900430f57e8f4557c95b04c4ffa9e",
+      "recorded_at": "2026-11-24T21:02:58.491708+00:00",
+      "original_latency_seconds": 1.0337,
+      "is_precomputed": true
+    }
+  }
+}

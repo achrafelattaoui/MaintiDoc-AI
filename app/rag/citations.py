@@ -28,7 +28,7 @@ class CitationReference(BaseModel):
     """Structured representation of a citation emitted by the model."""
 
     document_id: str
-    version: str = "1.0"
+    version: str = "1.1"
     page: int
     element_id: str
     claim: str = ""

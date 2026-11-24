@@ -9,9 +9,12 @@ from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
 import httpx
+import psutil
 from pydantic import BaseModel, Field
 
 from app.core.config import get_settings
+
+_PHYSICAL_CORES = psutil.cpu_count(logical=False) or 4
 
 
 class LLMResponse(BaseModel):
@@ -137,9 +140,12 @@ class OllamaClient:
                 f"Failed to inspect Ollama model '{self._model_name}': {exc}"
             ) from exc
 
-    def _encode_image(self, image: str | bytes | Path, max_dim: int = 384) -> str:
+    def _encode_image(self, image: str | bytes | Path, max_dim: int | None = None) -> str:
         """Convert image to base64 string for Ollama API, optimizing for fast inference."""
         from PIL import Image
+
+        if max_dim is None:
+            max_dim = get_settings().MAX_IMAGE_DIM
 
         if isinstance(image, Path) or (isinstance(image, str) and Path(image).is_file()):
             img = Image.open(image).convert("RGB")
@@ -159,6 +165,22 @@ class OllamaClient:
         img.save(buf, format="JPEG", quality=85)
         return base64.b64encode(buf.getvalue()).decode("utf-8")
 
+    def warmup(self) -> None:
+        """Preload model into memory with keep_alive to eliminate cold-start latency."""
+        url = f"{self.base_url}/api/generate"
+        try:
+            with httpx.Client(timeout=45.0) as client:
+                client.post(
+                    url,
+                    json={
+                        "model": self._model_name,
+                        "prompt": "",
+                        "keep_alive": "60m",
+                    },
+                )
+        except Exception:
+            pass
+
     def generate(
         self,
         prompt: str,
@@ -167,16 +189,20 @@ class OllamaClient:
         timeout_seconds: float | None = None,
     ) -> LLMResponse:
         """Execute text or vision inference with a hard timeout per call."""
-        timeout = timeout_seconds or self.default_timeout
+        timeout = timeout_seconds or min(self.default_timeout, get_settings().AGENT_TOTAL_TIMEOUT_SECONDS)
         url = f"{self.base_url}/api/generate"
 
         payload: dict[str, Any] = {
             "model": self._model_name,
             "prompt": prompt,
             "stream": False,
+            "format": "json",
+            "keep_alive": "60m",
             "options": {
                 "temperature": 0.1,
-                "num_predict": 150,
+                "num_predict": 90,
+                "num_ctx": 4096 if images else 2048,
+                "num_thread": _PHYSICAL_CORES,
             },
         }
         if system_prompt:

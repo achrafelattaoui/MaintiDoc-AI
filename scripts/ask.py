@@ -12,25 +12,38 @@ from app.agent.graph import MaintiDocAgent
 from app.agent.llm import FakeLLM, LLMClient, OllamaClient
 from app.agent.tools import MockHistoryTool
 from app.core.config import get_settings
+from app.mcp_client.client import McpStdioClient
 from app.rag.embeddings import get_text_embedder, get_visual_embedder
 from app.rag.reranker import get_reranker
 from app.rag.search import HybridRrfSearcher
 from app.rag.store import PgVectorStore
+from mcp_server.security import generate_approval_token
 
 
-def build_agent(use_mock_llm: bool = False, use_mock_embedders: bool = False) -> MaintiDocAgent:
+def build_agent(
+    use_mock_llm: bool = False,
+    use_mock_embedders: bool = False,
+    has_image: bool = False,
+) -> MaintiDocAgent:
     """Instantiate and configure MaintiDocAgent components."""
     settings = get_settings()
 
-    # 1. LLM client instantiation (no silent mock outside explicit flag)
+    # 1. LLM client instantiation with model routing (Rule 4)
     llm: LLMClient
     if use_mock_llm:
         llm = FakeLLM(model_name="FakeLLM-CLI", model_version="mock-1.0")
     else:
+        if settings.PROFILE == "GPU":
+            chosen_model = settings.GPU_MODEL
+        elif has_image:
+            chosen_model = settings.VISION_MODEL
+        else:
+            chosen_model = settings.TEXT_MODEL
+
         llm = OllamaClient(
             base_url=settings.OLLAMA_BASE_URL,
-            model_name=settings.OLLAMA_MODEL,
-            timeout_seconds=settings.OLLAMA_TIMEOUT_SECONDS,
+            model_name=chosen_model,
+            timeout_seconds=settings.effective_agent_timeout,
         )
 
     # 2. RAG components
@@ -46,12 +59,80 @@ def build_agent(use_mock_llm: bool = False, use_mock_embedders: bool = False) ->
         reranker=reranker,
     )
 
-    history_tool = MockHistoryTool()
+    # 3. History tool: Real Stdio MCP Client in production, MockHistoryTool only if explicit mock
+    history_tool = MockHistoryTool() if (use_mock_llm or use_mock_embedders) else McpStdioClient()
     return MaintiDocAgent(
         llm=llm,
         searcher=searcher,
         history_tool=history_tool,
     )
+
+
+def handle_human_approval(
+    output,
+    agent: MaintiDocAgent,
+    thread_id: str,
+    user_id: str,
+    user_groups: list[str],
+) -> AgentOutput | None:
+    """Handle explicit Human-in-the-Loop validation for ticket creation via LangGraph interrupt()."""
+    draft = output.proposed_action
+    if not draft:
+        return None
+
+    print("\n" + "=" * 80)
+    print("      VALIDATION HUMAINE REQUISE : CRÉATION DE TICKET (SERVEUR MCP)")
+    print("=" * 80)
+    print("L'assistant a préparé un brouillon d'intervention technique.")
+    print("Règle de sécurité : la création effective exige l'approbation explicite de l'humain.")
+    print("-" * 80)
+    print(f"Équipement (baie)   : {draft.equipment_id}")
+    if draft.component_id:
+        print(f"Composant ciblé     : {draft.component_id}")
+    print(f"Titre du ticket     : {draft.title}")
+    print(f"Gravité             : {draft.severity.upper()}")
+    print(f"Description         : {draft.description}")
+    if draft.citations:
+        print("Preuves rattachées  :")
+        for c in draft.citations:
+            print(f"  - {c.document_id} v{c.version} p.{c.page} ({c.element_id})")
+    print("-" * 80)
+
+    try:
+        choice = input("Approuvez-vous la création de ce ticket dans le système MCP ? (o/n) : ").strip().lower()
+    except (KeyboardInterrupt, EOFError):
+        print("\nCréation de ticket annulée par l'opérateur.")
+        return agent.resume_approval(thread_id, approved=False, user_id=user_id, user_groups=user_groups)
+
+    if choice in ("o", "oui", "y", "yes"):
+        print("\n[APPROBATION ACCORDÉE] Reprise du graphe LangGraph et appel sécurisé du serveur MCP...")
+        # Resume the LangGraph workflow via native checkpointer
+        final_output = agent.resume_approval(
+            thread_id=thread_id,
+            approved=True,
+            user_id=user_id,
+            user_groups=user_groups,
+        )
+
+        res = final_output.created_ticket
+        if res:
+            print("\n" + "=" * 80)
+            print("             RÉSULTAT DE L'OPÉRATION MCP (POST-APPROBATION)")
+            print("=" * 80)
+            print(f"Statut       : {res.get('status')}")
+            print(f"Ticket ID    : {res.get('ticket_id')}")
+            print(f"Message      : {res.get('message')}")
+            print(f"Horodatage   : {res.get('created_at')}")
+            print("=" * 80)
+        return final_output
+    else:
+        print("\n[REFUS HUMAIN] Ticket conservé à l'état de brouillon non créé. Aucune action MCP.")
+        return agent.resume_approval(
+            thread_id=thread_id,
+            approved=False,
+            user_id=user_id,
+            user_groups=user_groups,
+        )
 
 
 def display_agent_output(output, total_elapsed: float, json_only: bool = False) -> None:
@@ -77,7 +158,7 @@ def display_agent_output(output, total_elapsed: float, json_only: bool = False) 
     print("-" * 80)
 
     if output.citations:
-        print("CITATIONS SOURCE (Vérifiées et autorisées) :")
+        print("CITATIONS SOURCE :")
         for c in output.citations:
             print(
                 f"  [{c.evidence_id}] Doc: {c.document_id} v{c.version} | "
@@ -93,6 +174,16 @@ def display_agent_output(output, total_elapsed: float, json_only: bool = False) 
         print("INCERTITUDES / LIMITES :")
         for unc in output.uncertainties:
             print(f"  ! {unc}")
+
+    if output.proposed_action:
+        draft = output.proposed_action
+        print("BROUILLON D'INTERVENTION PRÉPARÉ :")
+        print(f"  * Équipement : {draft.equipment_id}")
+        if draft.component_id:
+            print(f"  * Composant  : {draft.component_id}")
+        print(f"  * Titre      : {draft.title}")
+        print(f"  * Gravité    : {draft.severity.upper()}")
+        print(f"  * Statut     : Brouillon (création bloquée sans validation humaine)")
 
     print("=" * 80)
 
@@ -132,6 +223,11 @@ def main() -> None:
         help="Run with deterministic FakeLLM and mock embedders (for testing without Ollama)",
     )
     parser.add_argument(
+        "--mock-llm",
+        action="store_true",
+        help="Run with FakeLLM but real vector store and embeddings",
+    )
+    parser.add_argument(
         "--json-only",
         action="store_true",
         help="Output raw structured JSON without human-readable CLI framing",
@@ -152,22 +248,32 @@ def main() -> None:
         image_path = str(p)
 
     try:
-        agent = build_agent(use_mock_llm=args.mock, use_mock_embedders=args.mock)
+        use_mock_llm = args.mock or args.mock_llm
+        use_mock_embedders = args.mock
+        agent = build_agent(
+            use_mock_llm=use_mock_llm,
+            use_mock_embedders=use_mock_embedders,
+            has_image=bool(image_path),
+        )
     except Exception as exc:
         print(f"[FATAL] Failed to initialize agent: {exc}", file=sys.stderr)
         sys.exit(1)
 
     # 1. Single question mode
     if args.question:
+        session_thread_id = f"cli_{time.time_ns()}"
         t_start = time.perf_counter()
         output = agent.run(
             question=args.question,
             user_groups=user_groups,
             user_id=args.user_id,
             image_path=image_path,
+            thread_id=session_thread_id,
         )
         total_elapsed = time.perf_counter() - t_start
         display_agent_output(output, total_elapsed, json_only=args.json_only)
+        if not args.json_only and output.proposed_action:
+            handle_human_approval(output, agent, session_thread_id, args.user_id, user_groups)
         return
 
     # 2. Interactive session mode (Application CLI)
@@ -211,15 +317,19 @@ def main() -> None:
                 print("[ERREUR] Format attendu : @image <chemin_image> <question>")
                 continue
 
+        session_thread_id = f"cli_{time.time_ns()}"
         t_start = time.perf_counter()
         output = agent.run(
             question=current_q,
             user_groups=user_groups,
             user_id=args.user_id,
             image_path=current_img,
+            thread_id=session_thread_id,
         )
         total_elapsed = time.perf_counter() - t_start
         display_agent_output(output, total_elapsed, json_only=args.json_only)
+        if not args.json_only and output.proposed_action:
+            handle_human_approval(output, agent, session_thread_id, args.user_id, user_groups)
 
 
 if __name__ == "__main__":

@@ -45,11 +45,40 @@ class Settings(BaseSettings):
     OLLAMA_MODEL: str = "qwen2.5:7b"
     OLLAMA_TIMEOUT_SECONDS: float = 30.0
 
-    # Agent Budgets & Safety Limits
+    # Agent Profiles & Budgets
+    PROFILE: Literal["GPU", "CPU_DEMO"] = "CPU_DEMO"
+    GPU_TIMEOUT_SECONDS: float = 60.0
+    CPU_DEMO_TIMEOUT_SECONDS: float = 120.0
+
+    TEXT_MODEL: str = "qwen2.5:3b"
+    VISION_MODEL: str = "qwen2.5vl:3b"
+    GPU_MODEL: str = "qwen2.5vl:7b"
+
     AGENT_MAX_LLM_CALLS: int = 6
     AGENT_MAX_TOOL_CALLS: int = 3
     AGENT_MAX_REFORMULATIONS: int = 1
-    AGENT_TOTAL_TIMEOUT_SECONDS: float = 60.0
+    AGENT_TOTAL_TIMEOUT_SECONDS: float = 120.0
+    AGENT_MAX_MCP_CALLS: int = 3
+
+    # Retrieval options
+    RERANK_ENABLED: bool = False
+    MAX_IMAGE_DIM: int = 256
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def effective_agent_timeout(self) -> float:
+        """Dynamic total timeout based on active hardware profile."""
+        if self.PROFILE == "GPU":
+            return self.GPU_TIMEOUT_SECONDS
+        return self.CPU_DEMO_TIMEOUT_SECONDS
+
+    def get_model_for_request(self, has_image: bool = False) -> str:
+        """Resolve model name based on hardware profile and query modality."""
+        if self.PROFILE == "GPU":
+            return self.GPU_MODEL
+        if has_image:
+            return self.VISION_MODEL
+        return self.TEXT_MODEL
 
     @computed_field  # type: ignore[prop-decorator]
     @property

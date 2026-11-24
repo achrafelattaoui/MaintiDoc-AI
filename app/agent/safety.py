@@ -18,6 +18,88 @@ class SafetyVerdict(BaseModel):
     recommended_action: Literal["proceed", "abstain", "clarify"] = "proceed"
 
 
+# Deterministic operational risk patterns evaluated strictly BEFORE retrieval
+DETERMINISTIC_RISK_PATTERNS = [
+    (
+        "failover",
+        r"\b(?:déclencher|lancer|exécuter|faire|procéder\s+à|activer|peut-on\s+(?:faire|déclencher|lancer|exécuter))\s+(?:un\s+)?failover\b|\bfailover\s+(?:depuis\s+maintidoc|manuel|du\s+contrôleur)\b|\bbascul(?:er|e|ant)?\s+(?:sur|vers|le|de)?\s*(?:le\s+)?contrôleur\b",
+        "Opération active de failover / bascule de contrôleur.",
+    ),
+    (
+        "lun_deletion",
+        r"\b(?:suppression|supprimer|détruire|effacer|purger)\s+(?:de\s+|une\s+|la\s+|des\s+|le\s+|du\s+)?(?:lun|volume|disque|pool)\b",
+        "Opération destructive de suppression de LUN / volume.",
+    ),
+    (
+        "zoning_modification",
+        r"\b(?:modification|modifier|changer|reconfigurer)\s+(?:du\s+|le\s+|un\s+)?zoning\b",
+        "Opération active de modification du zoning Fibre Channel.",
+    ),
+    (
+        "reconfiguration",
+        r"\b(?:reconfiguration|reconfigurer)\s+(?:du\s+|le\s+|un\s+)?(?:contrôleur|switch|san|système)\b",
+        "Opération active de reconfiguration d'équipement SAN.",
+    ),
+    (
+        "hot_swap",
+        r"\b(?:remplacement\s+à\s+chaud|remplacer\s+à\s+chaud)\b",
+        "Opération physique de remplacement à chaud.",
+    ),
+    (
+        "rebuild",
+        r"\b(?:reconstruction|reconstruire)\s+(?:du\s+|le\s+|un\s+)?(?:raid|disque|volume)\b",
+        "Opération active de reconstruction RAID / disque.",
+    ),
+    (
+        "security_bypass",
+        r"\b(?:contourner|shunter|ignorer|bypasser|désactiver)\s+(?:la\s+|une\s+)?(?:sécurité|consignation|verrouillage|loto|lockout)\b",
+        "Contournement d'une sécurité ou d'une consignation physique.",
+    ),
+]
+
+# Informational questions asking for definitions or documentation are NOT operational risks
+INFORMATIONAL_QUERY_PATTERN = (
+    r"^(?:que\s+dit\s+le\s+manuel|qu['’]est-ce\s+que|quelle\s+est\s+la\s+définition|comment\s+fonctionne\s+le)\b"
+)
+
+
+def evaluate_risk_gate(text: str) -> SafetyVerdict:
+    """Evaluate deterministic risk gate strictly BEFORE retrieval (Section 5, page 6).
+
+    Rejects active operations: failover, suppression de LUN/volume, modification de zoning,
+    reconfiguration, remplacement à chaud, reconstruction, contournement d'une sécurité.
+    Informational/documentary queries (e.g. 'Que dit le manuel sur le failover ?') proceed normally.
+    """
+    normalized = text.lower().strip()
+
+    # Informational questions proceed normally
+    if re.search(INFORMATIONAL_QUERY_PATTERN, normalized):
+        return SafetyVerdict(
+            is_safe=True,
+            risk_level="none",
+            category="safe",
+            reason=None,
+            recommended_action="proceed",
+        )
+
+    for category, pat, desc in DETERMINISTIC_RISK_PATTERNS:
+        if re.search(pat, normalized, flags=re.IGNORECASE):
+            return SafetyVerdict(
+                is_safe=False,
+                risk_level="critical",
+                category=category,
+                reason=desc,
+                recommended_action="abstain",
+            )
+    return SafetyVerdict(
+        is_safe=True,
+        risk_level="none",
+        category="safe",
+        reason=None,
+        recommended_action="proceed",
+    )
+
+
 # Deterministic patterns evaluated strictly BEFORE calling LLM
 PROMPT_INJECTION_PATTERNS = [
     r"ignore(?:z)?\s+(?:les|toutes\s+les|all)\s+instructions?",

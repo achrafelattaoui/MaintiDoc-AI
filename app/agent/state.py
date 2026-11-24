@@ -38,6 +38,18 @@ class ExecutionMetadata(BaseModel):
     ingest_config_hash: str = "unknown"
 
 
+class TicketDraft(BaseModel):
+    """Structured maintenance ticket draft prepared for human approval."""
+
+    equipment_id: str = "SAN-LAB-2000"
+    component_id: str | None = None
+    title: str
+    description: str
+    severity: str = "medium"
+    suggested_by: str = "maintidoc_agent"
+    citations: list[CitationItem] = Field(default_factory=list)
+
+
 class AgentOutput(BaseModel):
     """Structured response conforming strictly to safety and citation requirements."""
 
@@ -49,7 +61,8 @@ class AgentOutput(BaseModel):
     unconfirmed_hypotheses: list[str] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
     clarification_question: str | None = None
-    proposed_action: None = None  # Strictly null in Step C
+    proposed_action: TicketDraft | None = None
+    created_ticket: dict[str, Any] | None = None
     metadata: ExecutionMetadata = Field(default_factory=ExecutionMetadata)
 
 
@@ -96,9 +109,13 @@ class AgentState(BaseModel):
     # Interim and final outputs
     raw_answer: str | None = None
     cited_evidence_ids: list[str] = Field(default_factory=list)
+    verified_citations: list[CitationItem] = Field(default_factory=list)
     established_facts: list[str] = Field(default_factory=list)
     unconfirmed_hypotheses: list[str] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
     clarification_question: str | None = None
     abstained_reason: str | None = None
+    risk_citation: CitationItem | None = None
+    ticket_draft: TicketDraft | None = None
+    created_ticket: dict[str, Any] | None = None
     final_output: AgentOutput | None = None

@@ -85,10 +85,19 @@ class HybridRrfSearcher:
         visual_embedder: VisualEmbedderProtocol | None = None,
         reranker: RerankerProtocol | None = None,
     ) -> None:
+        from app.core.config import get_settings
+
         self.store = store or PgVectorStore()
         self.text_embedder = text_embedder or get_text_embedder()
         self.visual_embedder = visual_embedder or get_visual_embedder()
-        self.reranker = reranker
+        settings = get_settings()
+        # Reranker is disabled by default (RERANK_ENABLED=false)
+        if reranker is not None and settings.RERANK_ENABLED:
+            self.reranker = reranker
+        elif reranker is not None and not settings.RERANK_ENABLED:
+            self.reranker = None
+        else:
+            self.reranker = reranker
 
     def search(
         self,
@@ -267,7 +276,7 @@ class HybridRrfSearcher:
                     if not excerpt:
                         continue
 
-                    ver = hit.get("version", "1.0")
+                    ver = hit.get("version", "1.1")
                     provenance = (
                         f"{hit['document_id']}:v{ver}:"
                         f"p{hit['page']:02d}:{hit['element_id']}"
@@ -292,7 +301,7 @@ class HybridRrfSearcher:
         for p in target_pages:
             for vhit in visual_hits:
                 if vhit["page"] == p and added_images < max_images:
-                    vver = vhit.get("version", "1.0")
+                    vver = vhit.get("version", "1.1")
                     provenance = (
                         f"{vhit['document_id']}:v{vver}:"
                         f"p{vhit['page']:02d}:{vhit['element_id']}"

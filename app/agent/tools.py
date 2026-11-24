@@ -40,29 +40,35 @@ class MockHistoryTool:
     DEFAULT_TICKETS: list[dict[str, Any]] = [
         {
             "ticket_id": "INC-104",
-            "date": "2026-09-15",
+            "date": "2026-09-18",
             "asset": "SAN-LAB-2000",
-            "summary": "Perte de chemin Fibre Channel Fabric A suite à bascule contrôleur.",
-            "actions_taken": "Vérification zoning switch B24, remplacement câble optique LC-LC.",
+            "summary": "Perte temporaire de chemin HBA1 sur Fabric A ; surveillance.",
+            "actions_taken": "Vérification zoning switch, contrôle câble optique LC-LC.",
             "provenance": "SAN-MAN-001:v1.1:p07:t01",
         },
         {
-            "ticket_id": "INC-102",
-            "date": "2026-08-20",
+            "ticket_id": "INC-117",
+            "date": "2026-10-02",
             "asset": "SAN-LAB-2000",
-            "summary": "Voyant orange fixe sur le contrôleur A, surchauffe détectée.",
-            "actions_taken": (
-                "Dépoussiérage des ouïes de ventilation, vérification flux d'air rack."
-            ),
+            "summary": "Pré-alerte disque B03 ; examen du groupe de protection.",
+            "actions_taken": "Inspection SMART du disque B03, vérification RAID groupe.",
             "provenance": "SAN-MAN-001:v1.1:p07:t02",
         },
         {
-            "ticket_id": "INC-101",
-            "date": "2026-06-11",
+            "ticket_id": "INC-125",
+            "date": "2026-10-20",
             "asset": "SAN-LAB-2000",
-            "summary": "Alerte dégradation groupe de disques RAID 6.",
-            "actions_taken": "Remplacement à chaud du disque slot 04, reconstruction automatique.",
+            "summary": "Volume VOL-DB à 88 % de capacité ; analyse de tendance.",
+            "actions_taken": "Analyse tendance volumétrique, alerte seuil 90 % configurée.",
             "provenance": "SAN-MAN-001:v1.1:p07:t03",
+        },
+        {
+            "ticket_id": "INC-130",
+            "date": "2026-10-25",
+            "asset": "SAN-LAB-2000",
+            "summary": "Événement non reproductible sur Contrôleur B ; suivi.",
+            "actions_taken": "Journaux contrôleur B analysés, surveillance renforcée.",
+            "provenance": "SAN-MAN-001:v1.1:p07:t04",
         },
     ]
 
