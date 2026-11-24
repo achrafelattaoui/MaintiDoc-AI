@@ -26,7 +26,12 @@ class HistoryItem(BaseModel):
 class HistoryTool(Protocol):
     """Protocol for past maintenance ticket lookup."""
 
-    def search_history(self, query: str, limit: int = 3) -> list[HistoryItem]:
+    def search_history(
+        self,
+        query: str,
+        limit: int = 3,
+        user_groups: list[str] | None = None,
+    ) -> list[HistoryItem]:
         """Search past intervention tickets relevant to the query."""
         ...
 
@@ -76,7 +81,12 @@ class MockHistoryTool:
         self.records = records or self.DEFAULT_TICKETS
         self.call_count = 0
 
-    def search_history(self, query: str, limit: int = 3) -> list[HistoryItem]:
+    def search_history(
+        self,
+        query: str,
+        limit: int = 3,
+        user_groups: list[str] | None = None,
+    ) -> list[HistoryItem]:
         self.call_count += 1
         q_tokens = {w.lower() for w in re.findall(r"\w+", query) if len(w) > 2}
 

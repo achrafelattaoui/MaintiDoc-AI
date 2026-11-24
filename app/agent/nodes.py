@@ -366,16 +366,11 @@ class AgentNodes:
 
         if is_diagnostic and state.tool_call_count < self.settings.AGENT_MAX_TOOL_CALLS:
             state.tool_call_count += 1
-            # Pass user_groups for RBAC enforcement if supported by tool
-            try:
-                tickets = self.history_tool.search_history(
-                    query=state.question,
-                    limit=2,
-                    user_groups=state.user_groups,
-                )
-            except TypeError:
-                tickets = self.history_tool.search_history(query=state.question, limit=2)
-
+            tickets = self.history_tool.search_history(
+                query=state.question,
+                limit=2,
+                user_groups=state.user_groups,
+            )
             state.history_records = [t.model_dump() for t in tickets]
             state.decisions.append(f"consulted_history_{len(tickets)}_tickets")
 

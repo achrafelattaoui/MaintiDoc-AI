@@ -1,4 +1,4 @@
-﻿# scripts/check_all.ps1
+# scripts/check_all.ps1
 # Vérification globale de l'environnement MaintiDoc (suite complète de tests, linter, PostgreSQL, Ollama)
 
 $ErrorActionPreference = "Continue"
