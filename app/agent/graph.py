@@ -237,7 +237,7 @@ class MaintiDocAgent:
         thread_id: str | None = None,
     ) -> AgentOutput:
         """Execute the agent workflow and return structured AgentOutput.
-        
+
         If an interrupt is encountered (e.g. human approval required for ticket draft),
         the agent state holds proposed_action and wait for resume.
         """

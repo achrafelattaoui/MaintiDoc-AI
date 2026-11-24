@@ -149,8 +149,8 @@ class DocumentExtractor:
                         is_header_only = (
                             len(lines) <= 2
                             and all(
-                                any(w in l.lower() for w in ["maintidoc", "page", "manuel", "san-man"])
-                                for l in lines
+                                any(w in line_str.lower() for w in ["maintidoc", "page", "manuel", "san-man"])
+                                for line_str in lines
                             )
                         )
                         if not is_header_only:

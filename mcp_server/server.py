@@ -341,10 +341,10 @@ class McpServer:
                 cur.execute(
                     """
                     SELECT COALESCE(MAX(
-                        CASE 
-                            WHEN ticket_id ~ '^INC-[0-9]+$' 
-                            THEN SUBSTRING(ticket_id FROM 5)::integer 
-                            ELSE 130 
+                        CASE
+                            WHEN ticket_id ~ '^INC-[0-9]+$'
+                            THEN SUBSTRING(ticket_id FROM 5)::integer
+                            ELSE 130
                         END
                     ), 130) AS max_id FROM tickets;
                     """

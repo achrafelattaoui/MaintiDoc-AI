@@ -11,8 +11,6 @@ Validates that:
 
 from __future__ import annotations
 
-import time
-import uuid
 from unittest.mock import MagicMock
 
 import pytest
@@ -27,9 +25,7 @@ from app.rag.search import HybridRrfSearcher
 from app.rag.store import PgVectorStore
 from mcp_server.security import (
     compute_content_hash,
-    compute_idempotency_key,
     generate_approval_token,
-    hash_token_identifier,
     verify_approval_token,
 )
 from mcp_server.server import McpServer

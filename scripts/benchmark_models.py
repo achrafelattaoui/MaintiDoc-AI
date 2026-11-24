@@ -1,8 +1,6 @@
 """Benchmarking script comparing models on Q05 and Q06."""
 
 import time
-import httpx
-from pathlib import Path
 from app.agent.graph import MaintiDocAgent
 from app.agent.llm import OllamaClient
 from app.agent.tools import MockHistoryTool
@@ -15,7 +13,7 @@ def run_test(model_name: str, question: str, image_path: str = None, is_warmup: 
     llm = OllamaClient(model_name=model_name)
     if is_warmup:
         llm.warmup()
-    
+
     store = PgVectorStore()
     searcher = HybridRrfSearcher(
         store=store,
@@ -27,7 +25,7 @@ def run_test(model_name: str, question: str, image_path: str = None, is_warmup: 
         searcher=searcher,
         history_tool=MockHistoryTool(),
     )
-    
+
     t0 = time.perf_counter()
     out = agent.run(
         question=question,
@@ -35,7 +33,7 @@ def run_test(model_name: str, question: str, image_path: str = None, is_warmup: 
         image_path=image_path,
     )
     elapsed = time.perf_counter() - t0
-    
+
     print(f"=== Model: {model_name} | Warmup: {is_warmup} ===")
     print(f"Status: {out.status}")
     print(f"Total Latency: {elapsed:.2f} s")

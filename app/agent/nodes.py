@@ -243,10 +243,10 @@ class AgentNodes:
                 # 1. Fast CLIP search on indexed figures (image-to-figures without LLM)
                 vis_embedder = getattr(self.searcher, "visual_embedder", None)
                 store = getattr(self.searcher, "store", None)
-                if vis_embedder and store and hasattr(store, "search_visual_items"):
+                if vis_embedder and store and hasattr(store, "search_image_items"):
                     try:
                         q_vec = vis_embedder.embed_image(state.image_path)
-                        hits = store.search_visual_items(
+                        hits = store.search_image_items(
                             query_vector=q_vec,
                             user_groups=state.user_groups,
                             top_k=3,
@@ -642,7 +642,7 @@ class AgentNodes:
     # -----------------------------------------------------------------------
     def human_approval(self, state: AgentState) -> AgentState:
         """Human-in-the-loop approval node using LangGraph interrupt().
-        
+
         The execution suspends until explicit human operator input is provided.
         The LLM NEVER has access to HMAC secret keys or creation tools.
         """
@@ -783,13 +783,17 @@ class AgentNodes:
             status = "answered"
             answer = state.raw_answer or "Information technique validée."
 
-        # Extract visual observations list
-        vis_obs: list[str] = []
+        # Extract visual observations list (CLIP top-3 + safety note + optional VLM)
+        vis_obs: list[str] = list(state.visual_observations)
         if state.visual_analysis:
             if "visual_summary" in state.visual_analysis:
-                vis_obs.append(str(state.visual_analysis["visual_summary"]))
+                summary = str(state.visual_analysis["visual_summary"])
+                if summary not in vis_obs:
+                    vis_obs.append(summary)
             for comp in state.visual_analysis.get("observed_components", []):
-                vis_obs.append(str(comp))
+                comp_s = str(comp)
+                if comp_s not in vis_obs:
+                    vis_obs.append(comp_s)
 
         return AgentOutput(
             status=status,

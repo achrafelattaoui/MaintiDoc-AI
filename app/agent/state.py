@@ -94,6 +94,7 @@ class AgentState(BaseModel):
     safety_issue: str | None = None
     analyzed_query: str = ""
     visual_analysis: dict[str, Any] | None = None
+    visual_observations: list[str] = Field(default_factory=list)
     evidence_pool: list[EvidenceEntry] = Field(default_factory=list)
     history_records: list[dict[str, Any]] = Field(default_factory=list)
 

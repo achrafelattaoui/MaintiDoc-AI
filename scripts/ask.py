@@ -10,6 +10,7 @@ from pathlib import Path
 
 from app.agent.graph import MaintiDocAgent
 from app.agent.llm import FakeLLM, LLMClient, OllamaClient
+from app.agent.state import AgentOutput
 from app.agent.tools import MockHistoryTool
 from app.core.config import get_settings
 from app.mcp_client.client import McpStdioClient
@@ -17,7 +18,6 @@ from app.rag.embeddings import get_text_embedder, get_visual_embedder
 from app.rag.reranker import get_reranker
 from app.rag.search import HybridRrfSearcher
 from app.rag.store import PgVectorStore
-from mcp_server.security import generate_approval_token
 
 
 def build_agent(
@@ -183,7 +183,7 @@ def display_agent_output(output, total_elapsed: float, json_only: bool = False) 
             print(f"  * Composant  : {draft.component_id}")
         print(f"  * Titre      : {draft.title}")
         print(f"  * Gravité    : {draft.severity.upper()}")
-        print(f"  * Statut     : Brouillon (création bloquée sans validation humaine)")
+        print("  * Statut     : Brouillon (création bloquée sans validation humaine)")
 
     print("=" * 80)
 

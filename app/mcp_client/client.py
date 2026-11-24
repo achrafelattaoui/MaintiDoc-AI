@@ -139,7 +139,7 @@ class McpStdioClient:
     ) -> list[HistoryItem]:
         """Search past intervention tickets via MCP get_equipment_history tool."""
         groups = user_groups or ["techniciens_stockage", "responsables"]
-        
+
         # Clean query to extract asset or component (e.g. SAN-LAB-2000, B03, Fabric A)
         raw_items = self.call_tool(
             "get_equipment_history",
