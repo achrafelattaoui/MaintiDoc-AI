@@ -17,6 +17,15 @@ from app.agent.tools import HistoryItem
 from app.core.config import get_settings
 
 
+class McpToolError(RuntimeError):
+    """Structured error returned by MCP tools (clean error code and message, never a crash)."""
+
+    def __init__(self, code: int, message: str) -> None:
+        super().__init__(f"MCP error {code}: {message}")
+        self.code = code
+        self.message = message
+
+
 class McpStdioClient:
     """Client for stdio-based MCP server implementing HistoryTool protocol."""
 
@@ -116,7 +125,7 @@ class McpStdioClient:
 
         if "error" in resp:
             err = resp["error"]
-            raise RuntimeError(f"MCP error {err.get('code')}: {err.get('message')}")
+            raise McpToolError(code=int(err.get("code", 500)), message=str(err.get("message", "Unknown error")))
 
         result_content = resp.get("result", {}).get("content", [])
         if result_content and isinstance(result_content, list):

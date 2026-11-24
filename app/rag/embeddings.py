@@ -201,9 +201,17 @@ class BgeM3TextEmbedder:
         self._model_version = "unknown"
 
         try:
+            import torch
+            torch.set_num_threads(1)
             from sentence_transformers import SentenceTransformer
 
-            self._model = SentenceTransformer(self._model_name, device=self.device)
+            # Prefer cached files if offline / network not available
+            try:
+                self._model = SentenceTransformer(
+                    self._model_name, device=self.device, local_files_only=True
+                )
+            except Exception:
+                self._model = SentenceTransformer(self._model_name, device=self.device)
             self._model_version = resolve_huggingface_revision(self._model, self._model_name)
         except Exception as exc:
             raise RuntimeError(
@@ -248,9 +256,17 @@ class ClipVisualEmbedder:
         self._model_version = "unknown"
 
         try:
+            import torch
+            torch.set_num_threads(1)
             from sentence_transformers import SentenceTransformer
 
-            self._model = SentenceTransformer(self._model_name, device=self.device)
+            # Prefer cached files if offline / network not available
+            try:
+                self._model = SentenceTransformer(
+                    self._model_name, device=self.device, local_files_only=True
+                )
+            except Exception:
+                self._model = SentenceTransformer(self._model_name, device=self.device)
             self._model_version = resolve_huggingface_revision(self._model, self._model_name)
         except Exception as exc:
             raise RuntimeError(

@@ -278,3 +278,79 @@ def test_mcp_client_budget_exceeded_interception() -> None:
         client.call_tool("get_equipment_history", {})
 
     assert "Budget d'appels MCP dépassé" in str(exc_info.value)
+
+
+# ---------------------------------------------------------------------------
+# 4. Error Code 403 & Idempotency Tests (Never 500 on Invalid Token)
+# ---------------------------------------------------------------------------
+def test_mcp_server_rejects_tampered_token_with_403_never_500() -> None:
+    """Tampered or invalid token must return clean error code 403, NEVER error 500."""
+    server = McpServer(secret_key="test_secret_123")
+    tok = generate_approval_token(
+        user_id="tech_demo",
+        equipment_id="SAN-LAB-2000",
+        title="Inspection disque",
+        description="Description originale",
+        secret_key="test_secret_123",
+    )
+    tampered_tok = tok[:-4] + ("0000" if tok[-4:] != "0000" else "1111")
+
+    req = {
+        "jsonrpc": "2.0",
+        "id": 101,
+        "method": "tools/call",
+        "params": {
+            "name": "create_ticket",
+            "arguments": {
+                "equipment_id": "SAN-LAB-2000",
+                "title": "Inspection disque",
+                "description": "Description originale",
+                "approval_token": tampered_tok,
+                "user_id": "tech_demo",
+                "user_groups": ["techniciens_stockage"],
+                "severity": "medium",
+            },
+        },
+    }
+
+    resp = server.handle_request(req)
+    assert "error" in resp, "Server must reject tampered token"
+    assert resp["error"]["code"] == 403, f"Expected code 403, got {resp['error']['code']}"
+    assert resp["error"]["code"] != 500, "Error code must NEVER be 500"
+    assert "Signature cryptographique" in resp["error"]["message"]
+
+
+def test_mcp_server_rejects_altered_content_with_403_never_500() -> None:
+    """Valid token presented with altered content must return code 403 (unauthorized/tampered)."""
+    server = McpServer(secret_key="test_secret_123")
+    tok = generate_approval_token(
+        user_id="tech_demo",
+        equipment_id="SAN-LAB-2000",
+        title="Titre approuvé",
+        description="Description approuvée",
+        secret_key="test_secret_123",
+    )
+
+    req = {
+        "jsonrpc": "2.0",
+        "id": 102,
+        "method": "tools/call",
+        "params": {
+            "name": "create_ticket",
+            "arguments": {
+                "equipment_id": "SAN-LAB-2000",
+                "title": "Titre approuvé",
+                "description": "DESCRIPTION MODIFIÉE EN COULISSE",
+                "approval_token": tok,
+                "user_id": "tech_demo",
+                "user_groups": ["techniciens_stockage"],
+                "severity": "medium",
+            },
+        },
+    }
+
+    resp = server.handle_request(req)
+    assert "error" in resp
+    assert resp["error"]["code"] == 403
+    assert resp["error"]["code"] != 500
+    assert "altéré" in resp["error"]["message"].lower()

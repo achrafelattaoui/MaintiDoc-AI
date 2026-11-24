@@ -25,10 +25,15 @@ def compute_content_hash(title: str, description: str) -> str:
     return hashlib.sha256(norm_content).hexdigest()
 
 
-def compute_idempotency_key(equipment_id: str, content_hash: str) -> uuid.UUID:
-    """Generate deterministic UUIDv5 idempotency key from equipment and content hash."""
+def compute_idempotency_key(user_id: str, equipment_id: str, title: str) -> uuid.UUID:
+    """Generate deterministic UUIDv5 idempotency key from user, equipment and title.
+
+    The title is built deterministically by code (never raw LLM output), so
+    two requests for the same user + equipment + synthetic title always
+    collapse to the same key, even if the LLM description varies.
+    """
     namespace = uuid.NAMESPACE_DNS
-    name = f"maintidoc:{equipment_id.strip().lower()}:{content_hash}"
+    name = f"maintidoc:{user_id.strip().lower()}:{equipment_id.strip().lower()}:{title.strip().lower()}"
     return uuid.uuid5(namespace, name)
 
 

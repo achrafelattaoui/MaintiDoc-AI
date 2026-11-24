@@ -203,6 +203,22 @@ class McpServer:
                 "id": req_id,
                 "result": {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}]},
             }
+        except PermissionError as exc:
+            elapsed = time.perf_counter() - t0
+            log_metadata("TOOL_EXEC", {"tool": name, "status": "rejected", "error": str(exc), "duration_ms": round(elapsed * 1000, 2)})
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": 403, "message": str(exc)},
+            }
+        except ValueError as exc:
+            elapsed = time.perf_counter() - t0
+            log_metadata("TOOL_EXEC", {"tool": name, "status": "conflict", "error": str(exc), "duration_ms": round(elapsed * 1000, 2)})
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": 409, "message": str(exc)},
+            }
         except Exception as exc:
             elapsed = time.perf_counter() - t0
             log_metadata("TOOL_EXEC", {"tool": name, "status": "error", "error": type(exc).__name__, "duration_ms": round(elapsed * 1000, 2)})
@@ -293,7 +309,7 @@ class McpServer:
             raise PermissionError(f"Rejet de création de ticket : {reason}")
 
         content_hash = payload["content_hash"]
-        idempotency_key = compute_idempotency_key(equipment_id, content_hash)
+        idempotency_key = compute_idempotency_key(user_id, equipment_id, title)
         token_hash = hash_token_identifier(approval_token)
         expires_at_dt = datetime.fromtimestamp(payload["expires_at"], tz=timezone.utc)
 

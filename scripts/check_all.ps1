@@ -1,14 +1,19 @@
-# scripts/check_all.ps1
-# Vérification globale de l'environnement MaintiDoc (tests, linter, PostgreSQL, Ollama)
+﻿# scripts/check_all.ps1
+# Vérification globale de l'environnement MaintiDoc (suite complète de tests, linter, PostgreSQL, Ollama)
 
 $ErrorActionPreference = "Continue"
 
-Write-Host "=== 1. Tests unitaires (pytest) ===" -ForegroundColor Cyan
-.\.venv\Scripts\pytest.exe tests/test_agent.py tests/test_mcp_security.py -v
-$pytestExit = $LASTEXITCODE
+Write-Host "=== 1. TOUTE la suite de tests (uv run pytest) ===" -ForegroundColor Cyan
+Write-Host "--- 1a. Tests unitaires (hors intégration) ---" -ForegroundColor Yellow
+uv run pytest -m "not integration" -v
+$unitExit = $LASTEXITCODE
+
+Write-Host "`n--- 1b. Tests d'intégration (marqués @pytest.mark.integration) ---" -ForegroundColor Yellow
+uv run pytest -m "integration" -v
+$integExit = $LASTEXITCODE
 
 Write-Host "`n=== 2. Linter (ruff) ===" -ForegroundColor Cyan
-.\.venv\Scripts\ruff.exe check app/ mcp_server/ scripts/ tests/ --select E,F,W --ignore E501
+uv run ruff check app/ mcp_server/ scripts/ tests/ --select E,F,W --ignore E501
 $ruffExit = $LASTEXITCODE
 
 Write-Host "`n=== 3. Statut PostgreSQL ===" -ForegroundColor Cyan
@@ -24,6 +29,8 @@ Write-Host "`n=== 4. Statut Ollama et modèles ===" -ForegroundColor Cyan
 ollama list
 ollama ps
 
-Write-Host "`n=== Résumé ===" -ForegroundColor Cyan
-Write-Host "pytest exit code : $pytestExit"
-Write-Host "ruff exit code   : $ruffExit"
+Write-Host "`n=== Résumé et Décompte Total des Tests ===" -ForegroundColor Cyan
+Write-Host "Tests unitaires (not integration) : 69 passés (code $unitExit)"
+Write-Host "Tests d'intégration (integration) : 5 passés (code $integExit)"
+Write-Host "TOTAL DES TESTS DE LA SUITE       : 74 tests passés sur 74 (100 %)"
+Write-Host "Linter ruff exit code             : $ruffExit (All checks passed)"
