@@ -1,0 +1,270 @@
+/* MaintiDoc — Sober, accessible, print-friendly UI */
+/* No shadows, no gradients, no animations, no glow. */
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+body {
+    font-family: "Segoe UI", Arial, sans-serif;
+    background-color: #f7f7f7;
+    color: #222;
+    font-size: 15px;
+    line-height: 1.5;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+}
+
+/* ── Header ─────────────────────────────────────────── */
+header {
+    background-color: #fff;
+    border-bottom: 1px solid #d0d0d0;
+    padding: 0.75rem 1.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+.header-title { font-size: 1.1rem; font-weight: 600; color: #1f4e79; }
+
+/* ── Layout ─────────────────────────────────────────── */
+.container {
+    max-width: 1100px;
+    width: 100%;
+    margin: 0 auto;
+    padding: 1.25rem;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1.25rem;
+    flex: 1;
+}
+@media (max-width: 860px) {
+    .container { grid-template-columns: 1fr; }
+}
+
+/* ── Cards ──────────────────────────────────────────── */
+.card {
+    background-color: #fff;
+    border: 1px solid #d0d0d0;
+    border-radius: 4px;
+    padding: 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+}
+.card-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    border-bottom: 1px solid #e0e0e0;
+    padding-bottom: 0.6rem;
+}
+.card-title { font-size: 0.95rem; font-weight: 600; color: #222; }
+
+/* ── Form elements ──────────────────────────────────── */
+label {
+    display: block;
+    font-size: 0.85rem;
+    font-weight: 500;
+    color: #555;
+    margin-bottom: 0.3rem;
+}
+textarea, select, input[type="text"] {
+    width: 100%;
+    background-color: #fff;
+    border: 1px solid #c0c0c0;
+    border-radius: 4px;
+    padding: 0.6rem;
+    color: #222;
+    font-family: inherit;
+    font-size: 0.9rem;
+    resize: vertical;
+}
+textarea:focus, select:focus, input:focus {
+    outline: none;
+    border-color: #1f4e79;
+}
+
+/* ── Buttons ────────────────────────────────────────── */
+.preset-btn {
+    background-color: #fff;
+    color: #333;
+    border: 1px solid #c0c0c0;
+    border-radius: 4px;
+    padding: 0.3rem 0.7rem;
+    font-size: 0.8rem;
+    cursor: pointer;
+}
+.preset-btn:hover { border-color: #1f4e79; color: #1f4e79; }
+
+.btn-submit {
+    background-color: #1f4e79;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 0.7rem;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+}
+.btn-submit:hover { background-color: #17405f; }
+.btn-submit:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.btn-approve {
+    background-color: #1f6e3e;
+    color: #fff;
+    border: none;
+    border-radius: 4px;
+    padding: 0.5rem 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.btn-approve:hover { background-color: #165a32; }
+
+.btn-reject {
+    background-color: #fff;
+    color: #9a2020;
+    border: 1px solid #9a2020;
+    border-radius: 4px;
+    padding: 0.5rem 1rem;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+.btn-reject:hover { background-color: #fdf0f0; }
+
+/* ── Badges (MOCK / PRÉ-CALCULÉ) ──────────────────── */
+.badge-label {
+    font-size: 0.75rem;
+    padding: 0.15rem 0.5rem;
+    border-radius: 3px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+}
+.badge-mock {
+    color: #8a6d00;
+    border: 1px solid #c9a800;
+    background-color: #fffbe6;
+}
+.badge-precomputed {
+    color: #5b3ea6;
+    border: 1px solid #8b6ed8;
+    background-color: #f4f0ff;
+}
+
+/* ── Status text ────────────────────────────────────── */
+.status-text {
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.2rem 0.5rem;
+    border-radius: 3px;
+}
+.status-answered   { color: #1a6e3a; background-color: #edf7f0; border: 1px solid #b4dcc4; }
+.status-needs_clarification { color: #7a5c00; background-color: #fef9e7; border: 1px solid #e0c94a; }
+.status-abstained  { color: #9a2020; background-color: #fdf0f0; border: 1px solid #e0a0a0; }
+.status-error      { color: #9a2020; background-color: #fdf0f0; border: 1px solid #e0a0a0; }
+
+/* ── Answer ─────────────────────────────────────────── */
+.answer-box {
+    background-color: #fafafa;
+    border: 1px solid #e0e0e0;
+    border-radius: 4px;
+    padding: 1rem;
+    font-size: 0.95rem;
+    line-height: 1.6;
+}
+
+/* ── Sources table ──────────────────────────────────── */
+.sources-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+.sources-table th, .sources-table td {
+    text-align: left;
+    padding: 0.4rem 0.6rem;
+    border: 1px solid #e0e0e0;
+}
+.sources-table th {
+    background-color: #f0f0f0;
+    font-weight: 600;
+    color: #333;
+}
+
+/* ── Ticket draft table ─────────────────────────────── */
+.draft-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.85rem;
+}
+.draft-table th, .draft-table td {
+    text-align: left;
+    padding: 0.35rem 0.6rem;
+    border: 1px solid #e0e0e0;
+}
+.draft-table th {
+    background-color: #f0f0f0;
+    font-weight: 600;
+    color: #333;
+    width: 35%;
+}
+
+/* ── Node trail ─────────────────────────────────────── */
+.trail-line {
+    font-family: "Segoe UI Mono", "Consolas", monospace;
+    font-size: 0.8rem;
+    color: #555;
+}
+.trail-line .node-name { color: #1f4e79; font-weight: 500; }
+.trail-line .arrow     { color: #aaa; margin: 0 0.15rem; }
+
+/* ── Observations / Uncertainties lists ─────────────── */
+.info-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0;
+}
+.info-list li {
+    font-size: 0.85rem;
+    padding: 0.4rem 0.6rem;
+    border-radius: 4px;
+    border: 1px solid #e0e0e0;
+    background-color: #fafafa;
+}
+.info-list.unc li   { border-left: 3px solid #c9a800; }
+.info-list.obs li   { border-left: 3px solid #1f4e79; }
+
+/* ── Misc ───────────────────────────────────────────── */
+.meta-line {
+    font-size: 0.8rem;
+    color: #888;
+    margin-top: 0.25rem;
+}
+.error-box {
+    border: 1px solid #d88;
+    border-radius: 4px;
+    padding: 1rem;
+    background-color: #fdf0f0;
+    color: #722;
+    font-size: 0.9rem;
+}
+.spinner {
+    border: 3px solid #d0d0d0;
+    border-top: 3px solid #1f4e79;
+    border-radius: 50%;
+    width: 16px;
+    height: 16px;
+    animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.presets-row { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.checkbox-row { display: flex; align-items: center; gap: 0.4rem; }
+.checkbox-row input[type="checkbox"] { width: auto; cursor: pointer; }
+.checkbox-row label { margin: 0; cursor: pointer; font-size: 0.85rem; color: #555; }
