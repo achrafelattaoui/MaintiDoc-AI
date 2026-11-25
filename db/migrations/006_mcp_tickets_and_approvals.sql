@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS tickets (
     title VARCHAR(256) NOT NULL,
     description TEXT NOT NULL,
     status VARCHAR(32) NOT NULL DEFAULT 'open',
-    severity VARCHAR(32) NOT NULL DEFAULT 'medium',
+    severity VARCHAR(32) NULL,
     created_by VARCHAR(64) NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     idempotency_key UUID UNIQUE,
@@ -28,16 +28,15 @@ CREATE INDEX IF NOT EXISTS idx_tickets_equipment ON tickets (equipment_id);
 CREATE INDEX IF NOT EXISTS idx_tickets_idempotency ON tickets (idempotency_key);
 CREATE INDEX IF NOT EXISTS idx_approvals_token_hash ON approvals (token_hash);
 
--- Seed initial maintenance history from SAN-MAN-001 Page 7
-INSERT INTO tickets (ticket_id, equipment_id, title, description, status, severity, created_by, created_at, access_groups)
+-- Seed initial maintenance history from SAN-MAN-001 Page 7 (exact text, no additions)
+INSERT INTO tickets (ticket_id, equipment_id, title, description, status, created_by, created_at, access_groups)
 VALUES
     (
         'INC-104',
         'SAN-LAB-2000',
         'Alerte AL-01 sur fabric A',
-        'Perte temporaire de chemin HBA1 sur Fabric A ; surveillance. Vérification zoning switch, contrôle câble optique LC-LC.',
+        'Perte temporaire de chemin HBA1 ; surveillance',
         'closed',
-        'medium',
         'system_legacy',
         '2026-09-18 10:00:00+00',
         ARRAY['techniciens_stockage', 'responsables']
@@ -45,10 +44,9 @@ VALUES
     (
         'INC-117',
         'SAN-LAB-2000',
-        'Pré-alerte disque B03',
-        'Pré-alerte disque B03 ; examen du groupe de protection. Inspection SMART du disque B03, vérification RAID groupe.',
+        'Pre-alerte disque B03',
+        'Pre-alerte ; examen du groupe de protection',
         'closed',
-        'high',
         'system_legacy',
         '2026-10-02 14:30:00+00',
         ARRAY['techniciens_stockage', 'responsables']
@@ -56,10 +54,9 @@ VALUES
     (
         'INC-125',
         'SAN-LAB-2000',
-        'Volume VOL-DB à 88% de capacité',
-        'Volume VOL-DB à 88 % de capacité ; analyse de tendance. Analyse tendance volumétrique, alerte seuil 90 % configurée.',
+        'Capacite volume VOL-DB',
+        'Capacite a 88 % ; analyse de tendance',
         'closed',
-        'medium',
         'system_legacy',
         '2026-10-20 09:15:00+00',
         ARRAY['techniciens_stockage', 'responsables']
@@ -67,10 +64,9 @@ VALUES
     (
         'INC-130',
         'SAN-LAB-2000',
-        'Événement sur Contrôleur B',
-        'Événement non reproductible sur Contrôleur B ; suivi. Journaux contrôleur B analysés, surveillance renforcée.',
+        'Evenement Controleur B',
+        'Evenement non reproductible ; suivi',
         'closed',
-        'low',
         'system_legacy',
         '2026-10-25 16:45:00+00',
         ARRAY['techniciens_stockage', 'responsables']

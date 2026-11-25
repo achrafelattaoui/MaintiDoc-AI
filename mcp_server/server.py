@@ -187,7 +187,7 @@ class McpServer:
                     description=args["description"],
                     approval_token=args["approval_token"],
                     user_id=args["user_id"],
-                    severity=args.get("severity", "medium"),
+                    severity=args.get("severity"),
                 )
             else:
                 return {
@@ -293,7 +293,7 @@ class McpServer:
         description: str,
         approval_token: str,
         user_id: str,
-        severity: str = "medium",
+        severity: str | None = None,
     ) -> dict[str, Any]:
         """Idempotently create a ticket after strict cryptographic approval verification."""
         # 1. Cryptographic token verification

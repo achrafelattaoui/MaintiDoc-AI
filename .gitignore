@@ -68,3 +68,7 @@ htmlcov/
 Thumbs.db
 Desktop.ini
 
+# Scratch scripts
+scratch/
+
+

@@ -26,6 +26,7 @@ class ExecutionMetadata(BaseModel):
     total_duration_seconds: float = 0.0
     llm_calls: int = 0
     tool_calls: int = 0
+    vlm_timed_out: bool = False
     reformulations: int = 0
 
     # Model and Prompt versions
@@ -45,8 +46,9 @@ class TicketDraft(BaseModel):
     component_id: str | None = None
     title: str
     description: str
-    severity: str = "medium"
+    severity: str | None = None
     suggested_by: str = "maintidoc_agent"
+    draft_id: str = Field(default_factory=lambda: str(__import__('uuid').uuid4()))
     citations: list[CitationItem] = Field(default_factory=list)
 
 
@@ -115,6 +117,7 @@ class AgentState(BaseModel):
     unconfirmed_hypotheses: list[str] = Field(default_factory=list)
     uncertainties: list[str] = Field(default_factory=list)
     clarification_question: str | None = None
+    vlm_timed_out: bool = False
     abstained_reason: str | None = None
     risk_citation: CitationItem | None = None
     ticket_draft: TicketDraft | None = None

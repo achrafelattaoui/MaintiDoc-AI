@@ -266,7 +266,9 @@ class AgentNodes:
                     except Exception as exc:
                         state.uncertainties.append(f"Recherche visuelle CLIP non disponible : {exc}")
 
-                # 2. Deterministic clarification (Section 4 page 5: une photo seule ne suffit jamais)
+                # 2. Deterministic clarification only if no explicit alarm code in question
+                # Rule: if the user already provides an alarm code (e.g. AL-01), answer normally
+                has_alarm_code = bool(re.search(r'\bAL-\d+\b', state.question, re.IGNORECASE))
                 generic_clarification = (
                     "Une photographie seule ne permet pas un diagnostic certain. "
                     "Pour préciser le diagnostic, veuillez fournir : "
@@ -274,8 +276,12 @@ class AgentNodes:
                     "2) le modèle exact de l'équipement ou du contrôleur, "
                     "3) le statut global du panneau (autres voyants actifs ou alimentation)."
                 )
-                state.clarification_question = generic_clarification
-                state.decisions.append("needs_clarification_photo_not_definitive")
+                if not has_alarm_code:
+                    state.clarification_question = generic_clarification
+                    state.decisions.append("needs_clarification_photo_not_definitive")
+                else:
+                    # Alarm code present in question: proceed normally, no clarification
+                    state.decisions.append("alarm_code_in_question_no_clarification")
 
                 # 3. Optional VLM description with tight timeout, never blocking response
                 try:
@@ -291,17 +297,26 @@ class AgentNodes:
                     match = re.search(r"\{.*\}", resp.content, re.DOTALL)
                     parsed = json.loads(match.group(0)) if match else json.loads(resp.content)
                     state.visual_analysis = parsed
-                    if parsed.get("is_readable") is False and parsed.get("unreadable_reason"):
+                    if parsed.get("is_readable") is False and parsed.get("unreadable_reason") and not has_alarm_code:
                         reason = parsed["unreadable_reason"]
+                        fallback_clarif = (
+                            "Une photographie seule ne permet pas un diagnostic certain. "
+                            "Pour préciser le diagnostic, veuillez fournir : "
+                            "1) le code d'alarme affiché sur la console ou le journal, "
+                            "2) le modèle exact de l'équipement ou du contrôleur, "
+                            "3) le statut global du panneau (autres voyants actifs ou alimentation)."
+                        )
                         state.clarification_question = (
                             f"L'image fournie n'est pas exploitable ({reason}). "
-                            f"{generic_clarification}"
+                            f"{fallback_clarif}"
                         )
                     elif parsed.get("visual_summary"):
                         state.visual_observations.append(str(parsed["visual_summary"]))
-                except Exception:
-                    # Non-blocking: description failure or timeout is ignored
-                    pass
+                except Exception as _vlm_exc:
+                    if "timeout" in str(_vlm_exc).lower() or isinstance(_vlm_exc, TimeoutError):
+                        state.vlm_timed_out = True
+                        state.visual_observations.append("VLM abandonné (timeout)")
+                    # Always non-blocking
 
         self._record_node(state, "analyze_request", t0)
         return state
@@ -640,15 +655,44 @@ class AgentNodes:
 
         The execution suspends until explicit human operator input is provided.
         The LLM NEVER has access to HMAC secret keys or creation tools.
+        Description is built deterministically by code from evidence, never from LLM output.
         """
+        import uuid as _uuid
         t0 = time.perf_counter()
         if state.ticket_draft and not state.abstained_reason:
+            # Build description deterministically from history records (never from LLM)
+            desc_parts = []
+            for rec in state.history_records[:2]:
+                tid = rec.get("ticket_id", "")
+                date = rec.get("date", "")
+                if not date and "created_at" in rec:
+                    date = str(rec["created_at"])[:10]
+                asset = rec.get("asset", rec.get("equipment_id", ""))
+                summary = rec.get("summary", rec.get("description", ""))
+                if tid and summary:
+                    desc_parts.append(f"Rappel {tid} ({date}, {asset}) : {summary}")
+            if desc_parts:
+                code_description = " | ".join(desc_parts)
+            else:
+                code_description = "Intervention requise sur composant signale."
+
+            # Update draft with code-built description and NULL severity
+            draft_id = getattr(state.ticket_draft, 'draft_id', str(_uuid.uuid4()))
+            state.ticket_draft = TicketDraft(
+                equipment_id=state.ticket_draft.equipment_id,
+                component_id=state.ticket_draft.component_id,
+                title=state.ticket_draft.title,
+                description=code_description,
+                severity=None,
+                draft_id=draft_id,
+            )
+
             # Native LangGraph interrupt suspending execution for human validation
             decision = interrupt({
                 "type": "ticket_approval_request",
                 "draft": state.ticket_draft.model_dump(),
                 "prompt": (
-                    f"Approbation requise pour la création du ticket : "
+                    f"Approbation requise pour la creation du ticket : "
                     f"{state.ticket_draft.equipment_id} - {state.ticket_draft.title}"
                 ),
             })
@@ -681,9 +725,9 @@ class AgentNodes:
                         state.created_ticket = res
                         state.decisions.append(f"ticket_created_{res.get('ticket_id')}")
                     except Exception as exc:
-                        state.uncertainties.append(f"Échec de création du ticket MCP : {exc}")
+                        state.uncertainties.append(f"Echec de creation du ticket MCP : {exc}")
                 else:
-                    state.uncertainties.append("Création de ticket ignorée (mode test/mock).")
+                    state.uncertainties.append("Creation de ticket ignoree (mode test/mock).")
             else:
                 state.decisions.append("ticket_rejected_by_operator")
 
@@ -756,6 +800,7 @@ class AgentNodes:
             clip_revision=clip_rev,
             reranker_revision=reranker_rev,
             ingest_config_hash=config_hash,
+            vlm_timed_out=state.vlm_timed_out,
         )
 
         # Citations resolution

@@ -40,7 +40,7 @@ Tous les scénarios ci-dessous ont été exécutés en direct sur CPU avec Postg
 ---
 
 ### Scénario 2 — Photo de voyant (Q06 avec image réaliste recadrée)
-- **Image testée** : `data/test/photo_facade_led.png` (dimensions : `1040 × 427`, recadrage à 80 % et flou léger simulant une prise de vue smartphone réelle).
+- **Image testée** : `data/test/photo_facade_led.png` (dimensions : `1040 × 427`, figure FIG-04 `SAN-MAN-001_p04_image_01.png` recadrée à 80 % et floutée légèrement ; il s'agit d'une image dérivée du corpus, pas d'une photo réelle). Un score CLIP de `1,000` sur une image identique est un cas trivial — cf. [docs/limites.md](limites.md).
 - **Statut** : `needs_clarification`
 - **Modèle** : `qwen2.5vl:3b` (1 appel LLM optionnel avec timeout 5 s, recherche CLIP immédiate)
 - **Latence** : `5.58 s` (`analyze_request` : 5.56 s, `check_access` : 0.003 s, `risk_gate` : 0.006 s)
