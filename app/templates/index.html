@@ -13,6 +13,9 @@
             <span class="header-title">MaintiDoc — assistant de maintenance SAN</span>
         </div>
         <div class="header-actions">
+            <span id="authUserBadge" class="meta-line" style="margin:0 8px 0 0;"></span>
+            <button type="button" id="authLoginBtn" class="btn-header-secondary" onclick="MaintiDocAuth.openLoginModal()">Connexion</button>
+            <button type="button" id="authLogoutBtn" class="btn-header-secondary" style="display:none;" onclick="MaintiDocAuth.logout()">Déconnexion</button>
             <button type="button" id="dashboardBtn" class="btn-header-secondary" onclick="MaintiDocFeedback.openDashboard()">Qualité &amp; Feedback</button>
         </div>
     </header>
@@ -283,6 +286,29 @@
     <script src="/static/sources.js"></script>
     <script src="/static/feedback.js"></script>
     <script src="/static/audio.js"></script>
+    <!-- Login Modal -->
+    <div id="loginModal" class="source-modal-overlay" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="loginModalTitle">
+        <div class="source-modal-card" style="max-width:420px;">
+            <div class="source-modal-header">
+                <h3 id="loginModalTitle">Connexion MaintiDoc AI</h3>
+                <button type="button" class="source-modal-close" onclick="MaintiDocAuth.closeLoginModal()" aria-label="Fermer">×</button>
+            </div>
+            <form onsubmit="MaintiDocAuth.submitLogin(event)" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+                <div>
+                    <label for="loginUsername">Nom d'utilisateur :</label>
+                    <input type="text" id="loginUsername" autocomplete="username" required style="width:100%;padding:8px;">
+                </div>
+                <div>
+                    <label for="loginPassword">Mot de passe :</label>
+                    <input type="password" id="loginPassword" autocomplete="current-password" required style="width:100%;padding:8px;">
+                </div>
+                <div id="loginError" class="status-text status-error" style="display:none;"></div>
+                <button type="submit" class="btn-primary">Se connecter</button>
+            </form>
+        </div>
+    </div>
+
+    <script src="/static/auth.js"></script>
     <script>
         function syncHeaderAvatar(state) {
             if (!window.MaintiDocAvatar) return;
@@ -349,7 +375,10 @@
             document.getElementById('precomputedBadge').style.display = 'none';
 
             try {
-                const res = await fetch('/api/ask', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
+                const askHeaders = (window.MaintiDocAuth && window.MaintiDocAuth.csrfHeaders)
+                    ? window.MaintiDocAuth.csrfHeaders()
+                    : {'Content-Type': 'application/json'};
+                const res = await fetch('/api/ask', { method: 'POST', credentials: 'same-origin', headers: askHeaders, body: JSON.stringify(payload) });
                 let data;
                 try { data = await res.json(); } catch (e) { throw new Error("Réponse JSON invalide (HTTP " + res.status + ")"); }
                 if (!res.ok) throw new Error((data && data.detail) || "Erreur HTTP " + res.status);
