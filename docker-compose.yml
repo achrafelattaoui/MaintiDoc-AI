@@ -28,7 +28,7 @@ services:
       context: .
       dockerfile: Dockerfile
     container_name: maintidoc-api
-    profiles: ["app", "prod"]
+    profiles: ["app", "prod", "whatsapp"]
     restart: unless-stopped
     stop_grace_period: 30s
     depends_on:
@@ -39,6 +39,7 @@ services:
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-development}
       DEMO_MODE: ${DEMO_MODE:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-}
       POSTGRES_HOST: postgres
       POSTGRES_PORT: 5432
       POSTGRES_DB: ${POSTGRES_DB:-maintidoc}
@@ -47,11 +48,13 @@ services:
       AUTH_SECRET_KEY: ${AUTH_SECRET_KEY:-}
       MCP_APPROVAL_SECRET: ${MCP_APPROVAL_SECRET:-}
       AUTH_USERS_JSON: ${AUTH_USERS_JSON:-}
-      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_BASE_URL: ${DOCKER_OLLAMA_BASE_URL:-http://host.docker.internal:11434}
       OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
       PROFILE: ${PROFILE:-CPU_DEMO}
       HF_HOME: /home/maintidoc/.cache/huggingface
       HF_HUB_DISABLE_TELEMETRY: "1"
+      HF_HUB_OFFLINE: "1"
+      TRANSFORMERS_OFFLINE: "1"
       LANGSMITH_TRACING: ${LANGSMITH_TRACING:-false}
       LANGSMITH_API_KEY: ${LANGSMITH_API_KEY:-}
       LANGSMITH_PROJECT: ${LANGSMITH_PROJECT:-maintidoc}
@@ -62,7 +65,7 @@ services:
       - "127.0.0.1:${API_PORT:-8000}:8000"
     volumes:
       - maintidoc_logs:/app/logs
-      - hf_cache:/home/maintidoc/.cache/huggingface
+      - C:/Users/USER/.cache/huggingface:/home/maintidoc/.cache/huggingface:ro
     deploy:
       resources:
         limits:
@@ -81,6 +84,90 @@ services:
         max-size: "10m"
         max-file: "3"
 
+  telegram_bot:
+    build:
+      context: .
+      dockerfile: telegram_bot/Dockerfile
+    container_name: maintidoc-telegram-bot
+    profiles: ["app", "prod", "telegram"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_ALLOWED_USER_IDS: ${TELEGRAM_ALLOWED_USER_IDS:-}
+      MAINTIDOC_API_URL: ${MAINTIDOC_API_URL:-http://api:8000}
+      TELEGRAM_REQUEST_TIMEOUT: ${TELEGRAM_REQUEST_TIMEOUT:-180}
+      TELEGRAM_RATE_LIMIT: ${TELEGRAM_RATE_LIMIT:-5}
+      MAINTIDOC_API_TOKEN: ${MAINTIDOC_API_TOKEN:-}
+      MAINTIDOC_API_USERNAME: ${MAINTIDOC_API_USERNAME:-}
+      MAINTIDOC_API_PASSWORD: ${MAINTIDOC_API_PASSWORD:-}
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import os; exit(0 if os.path.exists('/proc/1/cmdline') else 1)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  whatsapp_bot:
+    build:
+      context: .
+      dockerfile: whatsapp_bot/Dockerfile
+    container_name: maintidoc-whatsapp-bot
+    profiles: ["whatsapp"]
+    restart: unless-stopped
+    stop_grace_period: 15s
+    depends_on:
+      api:
+        condition: service_healthy
+    environment:
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      META_APP_SECRET: ${META_APP_SECRET:-}
+      WHATSAPP_VERIFY_TOKEN: ${WHATSAPP_VERIFY_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_ALLOWED_NUMBERS: ${WHATSAPP_ALLOWED_NUMBERS:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+      MAINTIDOC_API_URL: ${MAINTIDOC_API_URL:-http://api:8000}
+      WHATSAPP_REQUEST_TIMEOUT: ${WHATSAPP_REQUEST_TIMEOUT:-180}
+      WHATSAPP_RATE_LIMIT: ${WHATSAPP_RATE_LIMIT:-5}
+      MAINTIDOC_API_TOKEN: ${MAINTIDOC_API_TOKEN:-}
+      MAINTIDOC_API_USERNAME: ${MAINTIDOC_API_USERNAME:-}
+      MAINTIDOC_API_PASSWORD: ${MAINTIDOC_API_PASSWORD:-}
+    ports:
+      - "127.0.0.1:${WHATSAPP_PORT:-8090}:8090"
+    volumes:
+      - whatsapp_queue_data:/app/data
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+        reservations:
+          memory: 128M
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=3)\""]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
 volumes:
   pgvector_data:
     name: maintidoc_pgvector_data
@@ -88,3 +175,5 @@ volumes:
     name: maintidoc_logs
   hf_cache:
     name: maintidoc_hf_cache
+  whatsapp_queue_data:
+    name: whatsapp_queue_data

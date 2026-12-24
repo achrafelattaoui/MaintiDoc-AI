@@ -12,7 +12,7 @@ import json
 import os
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 import psycopg
@@ -74,7 +74,7 @@ def log_metadata(action: str, metadata: dict[str, Any]) -> None:
 
     Strict rule: logs metadata ONLY (IDs, timestamps, durations, statuses), never raw document or prompt texts.
     """
-    ts = datetime.now(timezone.utc).isoformat()
+    ts = datetime.now(UTC).isoformat()
     meta_str = " ".join(f"{k}={v}" for k, v in metadata.items())
     sys.stderr.write(f"[{ts}] [MCP_SERVER] {action} {meta_str}\n")
     sys.stderr.flush()
@@ -359,7 +359,7 @@ class McpServer:
         content_hash = payload["content_hash"]
         idempotency_key = compute_idempotency_key(user_id, equipment_id, title)
         token_hash = hash_token_identifier(approval_token)
-        expires_at_dt = datetime.fromtimestamp(payload["expires_at"], tz=timezone.utc)
+        expires_at_dt = datetime.fromtimestamp(payload["expires_at"], tz=UTC)
 
         with get_db_connection() as conn:
             with conn.cursor() as cur:
@@ -431,7 +431,7 @@ class McpServer:
                     (new_ticket_id, equipment_id, title, description, severity, user_id, idempotency_key),
                 )
                 created_row = cur.fetchone()
-                created_at_val = created_row["created_at"] if created_row else datetime.now(timezone.utc)
+                created_at_val = created_row["created_at"] if created_row else datetime.now(UTC)
 
                 # 5. Insert approval record (consuming the token)
                 cur.execute(

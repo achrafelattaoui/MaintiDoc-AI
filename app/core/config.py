@@ -6,9 +6,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import SecretStr, computed_field
+from pydantic import SecretStr, computed_field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
-
 
 _EPHEMERAL_AUTH_SECRET: str | None = None
 
@@ -50,6 +49,13 @@ class Settings(BaseSettings):
     SESSION_TTL_SECONDS: int = 3600
     COOKIE_SECURE: bool | None = None
     AUTH_USERS_JSON: str | None = None
+
+    @field_validator("COOKIE_SECURE", mode="before")
+    @classmethod
+    def _empty_cookie_secure_to_none(cls, v: object) -> object:
+        if isinstance(v, str) and not v.strip():
+            return None
+        return v
 
     # Audit & Governance
     AUDIT_LOG_PATH: str = "logs/security_audit.jsonl"
@@ -122,15 +128,16 @@ class Settings(BaseSettings):
 
         Raises ValueError if production/staging is misconfigured.
         """
-        if self.ENVIRONMENT == "production":
+        if self.ENVIRONMENT in ("production", "staging"):
             if self.DEMO_MODE:
                 raise ValueError(
-                    "Configuration invalide : DEMO_MODE ne peut pas être activé en production."
+                    "Configuration invalide : DEMO_MODE ne peut pas être activé en production/staging."
                 )
             if not self.AUTH_SECRET_KEY or len(self.AUTH_SECRET_KEY.get_secret_value().strip()) < 32:
                 raise ValueError(
-                    "Configuration invalide : AUTH_SECRET_KEY (>= 32 caractères) est obligatoire en production."
+                    "Configuration invalide : AUTH_SECRET_KEY (>= 32 caractères) est obligatoire hors développement."
                 )
+        if self.ENVIRONMENT == "production":
             if not self.MCP_APPROVAL_SECRET or len(self.MCP_APPROVAL_SECRET.get_secret_value().strip()) < 32:
                 raise ValueError(
                     "Configuration invalide : MCP_APPROVAL_SECRET (>= 32 caractères) est obligatoire en production."

@@ -8,7 +8,19 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile, status
+from fastapi import (
+    Depends,
+    FastAPI,
+    File,
+    Form,
+    Header,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+    status,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
@@ -97,6 +109,18 @@ async def security_headers_middleware(request: Request, call_next):
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "SAMEORIGIN"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Content-Security-Policy"] = (
+        "default-src 'self'; "
+        "script-src 'self'; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data: blob:; "
+        "media-src 'self' blob:; "
+        "connect-src 'self'; "
+        "object-src 'self'; "
+        "frame-ancestors 'self'; "
+        "base-uri 'self'; "
+        "form-action 'self'"
+    )
     if request.url.path.startswith("/api/"):
         response.headers["Cache-Control"] = "no-store"
     return response
@@ -188,6 +212,7 @@ class WebMockLLM:
     ):
         import json
         import re
+
         from app.agent.llm import LLMResponse
 
         # 1. Visual analysis prompt
@@ -285,9 +310,10 @@ def get_agent(use_mock: bool = False) -> MaintiDocAgent:
 
 
 class LoginRequest(BaseModel):
-    """Login credentials payload."""
+    """Login credentials payload (accepts email or username)."""
 
-    username: str = Field(..., min_length=1, max_length=64)
+    username: str | None = Field(default=None, min_length=1, max_length=255)
+    email: str | None = Field(default=None, min_length=1, max_length=255)
     password: str = Field(..., min_length=1, max_length=128)
 
 
@@ -326,8 +352,14 @@ def login(req: LoginRequest, request: Request, response: Response) -> dict[str, 
     req_id = str(uuid.uuid4())
     t0 = time.perf_counter()
     settings = get_settings()
+    identifier = (req.email or req.username or "").strip()
+    if not identifier:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail="Email ou nom d'utilisateur requis.",
+        )
     client_ip = request.client.host if request.client else "unknown"
-    rate_key = f"{client_ip}:{req.username.strip().lower()}"
+    rate_key = f"{client_ip}:{identifier.lower()}"
     if not check_login_rate_limit(rate_key):
         METRICS.record_auth_failure()
         raise HTTPException(
@@ -335,14 +367,14 @@ def login(req: LoginRequest, request: Request, response: Response) -> dict[str, 
             detail="Trop de tentatives de connexion. Réessayez dans quelques instants.",
         )
 
-    user = authenticate_user(req.username, req.password, settings=settings)
+    user = authenticate_user(identifier, req.password, settings=settings)
     if user is None:
         record_failed_login(rate_key)
         METRICS.record_auth_failure()
         log_audit_event(
             event_type="AUTH_LOGIN",
             request_id=req_id,
-            user_id=req.username,
+            user_id=identifier,
             user_groups=[],
             status="denied",
             duration_ms=(time.perf_counter() - t0) * 1000,
@@ -367,6 +399,7 @@ def login(req: LoginRequest, request: Request, response: Response) -> dict[str, 
     return {
         "status": "authenticated",
         "user_id": user.user_id,
+        "email": user.email,
         "user_groups": user.user_groups,
         "csrf_token": csrf_token,
     }
@@ -379,7 +412,7 @@ def logout(
 ) -> dict[str, str]:
     """Revoke current session and clear authentication cookies."""
     req_id = str(uuid.uuid4())
-    revoke_session(user.jti)
+    revoke_session(user.jti, settings=get_settings())
     clear_auth_cookies(response)
     log_audit_event(
         event_type="AUTH_LOGOUT",
@@ -397,6 +430,7 @@ def me(user: AuthenticatedUser = Depends(_auth_user_read_dep)) -> dict[str, obje
     settings = get_settings()
     return {
         "user_id": user.user_id,
+        "email": user.email,
         "user_groups": user.user_groups,
         "auth_method": user.auth_method,
         "demo_mode": settings.DEMO_MODE and settings.ENVIRONMENT != "production",

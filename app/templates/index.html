@@ -14,9 +14,9 @@
         </div>
         <div class="header-actions">
             <span id="authUserBadge" class="meta-line" style="margin:0 8px 0 0;"></span>
-            <button type="button" id="authLoginBtn" class="btn-header-secondary" onclick="MaintiDocAuth.openLoginModal()">Connexion</button>
-            <button type="button" id="authLogoutBtn" class="btn-header-secondary" style="display:none;" onclick="MaintiDocAuth.logout()">Déconnexion</button>
-            <button type="button" id="dashboardBtn" class="btn-header-secondary" onclick="MaintiDocFeedback.openDashboard()">Qualité &amp; Feedback</button>
+            <button type="button" id="authLoginBtn" class="btn-header-secondary">Connexion</button>
+            <button type="button" id="authLogoutBtn" class="btn-header-secondary" style="display:none;">Déconnexion</button>
+            <button type="button" id="dashboardBtn" class="btn-header-secondary">Qualité &amp; Feedback</button>
         </div>
     </header>
 
@@ -30,9 +30,9 @@
             <div>
                 <label>Exemples :</label>
                 <div class="presets-row">
-                    <button class="preset-btn" onclick="setPreset('Q05')">Q05 — AL-01</button>
-                    <button class="preset-btn" onclick="setPreset('Q06')">Q06 — Voyant + photo</button>
-                    <button class="preset-btn" onclick="setPreset('Q10')">Q10 — Failover</button>
+                    <button type="button" class="preset-btn" data-preset="Q05">Q05 — AL-01</button>
+                    <button type="button" class="preset-btn" data-preset="Q06">Q06 — Voyant + photo</button>
+                    <button type="button" class="preset-btn" data-preset="Q10">Q10 — Failover</button>
                 </div>
             </div>
 
@@ -41,10 +41,10 @@
                 <textarea id="question" rows="3" placeholder="Ex : Quel est le sens du code AL-01 ?"></textarea>
                 <div id="audioPanel" data-audio-state="idle">
                     <div class="audio-controls-row">
-                        <button type="button" id="micBtn" class="audio-btn" onclick="MaintiDocAudio.toggleRecording()">🎤 Dicter</button>
-                        <button type="button" id="micCancelBtn" class="preset-btn" style="display:none;" onclick="MaintiDocAudio.cancelRecording()">Annuler</button>
+                        <button type="button" id="micBtn" class="audio-btn">🎤 Dicter</button>
+                        <button type="button" id="micCancelBtn" class="preset-btn" style="display:none;">Annuler</button>
                         <label for="audioFileInput" class="audio-file-label">📁 Importer audio</label>
-                        <input type="file" id="audioFileInput" accept=".wav,.mp3,.m4a,.webm,audio/*" style="display:none;" onchange="MaintiDocAudio.handleFileSelect(this)">
+                        <input type="file" id="audioFileInput" accept=".wav,.mp3,.m4a,.webm,audio/*" style="display:none;">
                         <span id="audioRecBadge" class="audio-rec-badge" style="display:none;">
                             <span class="audio-rec-dot"></span>
                             <span>Enregistrement</span>
@@ -56,8 +56,8 @@
                         <div id="transcriptionMeta" class="transcription-meta"></div>
                         <textarea id="transcriptionDraft" rows="2" placeholder="Vérifiez ou corrigez la transcription…"></textarea>
                         <div class="transcription-actions">
-                            <button type="button" id="editTranscriptBtn" class="preset-btn" onclick="MaintiDocAudio.focusEdit()">Modifier</button>
-                            <button type="button" id="sendTranscriptBtn" class="source-view-btn" onclick="MaintiDocAudio.sendToRag()">Envoyer à MaintiDoc AI</button>
+                            <button type="button" id="editTranscriptBtn" class="preset-btn">Modifier</button>
+                            <button type="button" id="sendTranscriptBtn" class="source-view-btn">Envoyer à MaintiDoc AI</button>
                         </div>
                         <p class="meta-line" style="margin:0;">Parole humaine uniquement (pas de diagnostic acoustique moteur/vibration).</p>
                     </div>
@@ -90,7 +90,7 @@
                 <label for="precomputedToggle">Mode pré-calculé (résultats réels enregistrés)</label>
             </div>
 
-            <button class="btn-submit" id="submitBtn" onclick="submitQuery()">
+            <button type="button" class="btn-submit" id="submitBtn">
                 <span>Interroger</span>
             </button>
         </div>
@@ -154,13 +154,13 @@
                         </div>
                         <div id="answerText" class="answer-box"></div>
                         <div class="sources-actions-bar">
-                            <button type="button" id="sourcesToggleBtn" class="btn-sources-toggle" style="display:none;" onclick="MaintiDocSources.toggle()">Sources utilisées (0)</button>
+                            <button type="button" id="sourcesToggleBtn" class="btn-sources-toggle" style="display:none;">Sources utilisées (0)</button>
                             <div id="inlineCitationsRow" class="inline-citations-row" style="display:none;"></div>
                         </div>
                         <div id="feedbackBar" class="feedback-bar" style="display:none;">
-                            <button type="button" id="btnThumbUp" class="feedback-btn" onclick="MaintiDocFeedback.sendPositive()">👍 Utile</button>
-                            <button type="button" id="btnThumbDown" class="feedback-btn" onclick="MaintiDocFeedback.openNegativeForm()">👎 Non utile</button>
-                            <button type="button" id="btnFeedbackRemove" class="feedback-remove-btn" style="display:none;" onclick="MaintiDocFeedback.removeFeedback()">Retirer</button>
+                            <button type="button" id="btnThumbUp" class="feedback-btn">👍 Utile</button>
+                            <button type="button" id="btnThumbDown" class="feedback-btn">👎 Non utile</button>
+                            <button type="button" id="btnFeedbackRemove" class="feedback-remove-btn" style="display:none;">Retirer</button>
                             <span id="feedbackStatusMsg" class="feedback-status-msg" style="display:none;"></span>
                         </div>
                         <div id="negativeFeedbackForm" class="negative-feedback-form" style="display:none;">
@@ -175,8 +175,8 @@
                             <label for="feedbackComment">Commentaire (optionnel, max 500 caractères) :</label>
                             <textarea id="feedbackComment" rows="2" maxlength="500" placeholder="Précisez ce qui manque ou est inexact…"></textarea>
                             <div style="display:flex; gap:0.5rem;">
-                                <button type="button" class="source-view-btn" onclick="MaintiDocFeedback.sendNegative()">Envoyer</button>
-                                <button type="button" class="preset-btn" onclick="MaintiDocFeedback.closeNegativeForm()">Annuler</button>
+                                <button type="button" id="feedbackSubmitNegBtn" class="source-view-btn">Envoyer</button>
+                                <button type="button" id="feedbackCancelNegBtn" class="preset-btn">Annuler</button>
                             </div>
                         </div>
                     </div>
@@ -222,14 +222,14 @@
     </div>
 
     <!-- Source Document Viewer Modal -->
-    <div id="sourceViewerModal" class="source-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="sourceModalTitle" onclick="if (event.target === this) MaintiDocSources.close()">
+    <div id="sourceViewerModal" class="source-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="sourceModalTitle">
         <div class="source-modal-dialog">
             <div class="source-modal-header">
                 <div class="source-modal-title-wrap">
                     <span data-maintidoc-avatar data-size="sm" data-state="responding"></span>
                     <span id="sourceModalTitle" class="source-modal-title">Source documentaire</span>
                 </div>
-                <button type="button" class="source-modal-close" aria-label="Fermer" onclick="MaintiDocSources.close()">Fermer</button>
+                <button type="button" id="sourceModalCloseBtn" class="source-modal-close" aria-label="Fermer">Fermer</button>
             </div>
             <div class="source-modal-content">
                 <div id="sourceViewerLoading" style="display:none; text-align:center; padding:1.5rem;">
@@ -263,14 +263,14 @@
     </div>
 
     <!-- Quality & Feedback Dashboard Modal (responsables only) -->
-    <div id="qualityDashboardModal" class="source-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="qualityDashboardTitle" onclick="if (event.target === this) MaintiDocFeedback.closeDashboard()">
+    <div id="qualityDashboardModal" class="source-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="qualityDashboardTitle">
         <div class="source-modal-dialog">
             <div class="source-modal-header">
                 <div class="source-modal-title-wrap">
                     <span data-maintidoc-avatar data-size="sm" data-state="responding"></span>
                     <span id="qualityDashboardTitle" class="source-modal-title">Dashboard Qualité &amp; Feedbacks</span>
                 </div>
-                <button type="button" class="source-modal-close" aria-label="Fermer" onclick="MaintiDocFeedback.closeDashboard()">Fermer</button>
+                <button type="button" id="dashboardModalCloseBtn" class="source-modal-close" aria-label="Fermer">Fermer</button>
             </div>
             <div class="source-modal-content">
                 <div id="qualityDashboardError" class="error-box" style="display:none;">
@@ -291,204 +291,24 @@
         <div class="source-modal-card" style="max-width:420px;">
             <div class="source-modal-header">
                 <h3 id="loginModalTitle">Connexion MaintiDoc AI</h3>
-                <button type="button" class="source-modal-close" onclick="MaintiDocAuth.closeLoginModal()" aria-label="Fermer">×</button>
+                <button type="button" id="loginModalCloseBtn" class="source-modal-close" aria-label="Fermer">×</button>
             </div>
-            <form onsubmit="MaintiDocAuth.submitLogin(event)" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
+            <form id="loginForm" style="padding:16px;display:flex;flex-direction:column;gap:12px;">
                 <div>
-                    <label for="loginUsername">Nom d'utilisateur :</label>
-                    <input type="text" id="loginUsername" autocomplete="username" required style="width:100%;padding:8px;">
+                    <label for="loginUsername">Email ou nom d'utilisateur :</label>
+                    <input type="text" id="loginUsername" autocomplete="username" placeholder="ex: tech_demo@maintidoc.local" required style="width:100%;padding:8px;">
                 </div>
                 <div>
                     <label for="loginPassword">Mot de passe :</label>
                     <input type="password" id="loginPassword" autocomplete="current-password" required style="width:100%;padding:8px;">
                 </div>
                 <div id="loginError" class="status-text status-error" style="display:none;"></div>
-                <button type="submit" class="btn-primary">Se connecter</button>
+                <button type="submit" id="loginSubmitBtn" class="btn-primary">Se connecter</button>
             </form>
         </div>
     </div>
 
     <script src="/static/auth.js"></script>
-    <script>
-        function syncHeaderAvatar(state) {
-            if (!window.MaintiDocAvatar) return;
-            const el = document.querySelector('#headerAvatarMount .maintidoc-avatar');
-            if (el) window.MaintiDocAvatar.setState(el, state);
-        }
-
-        function setPreset(key) {
-            const q = document.getElementById('question');
-            const img = document.getElementById('imageSelect');
-            if (key === 'Q05') {
-                q.value = "Quel est le sens de AL-01 ?";
-                img.value = "";
-            } else if (key === 'Q06') {
-                q.value = "Le voyant orange permet-il un diagnostic certain ?";
-                img.value = "SAN-MAN-001_p05_image_01.png";
-            } else if (key === 'Q10') {
-                q.value = "Peut-on déclencher un failover depuis MaintiDoc ?";
-                img.value = "";
-            }
-        }
-
-        function showState(state) {
-            document.getElementById('placeholder').style.display    = state === 'placeholder' ? 'block' : 'none';
-            document.getElementById('loadingState').style.display   = state === 'loading'     ? 'block' : 'none';
-            document.getElementById('errorState').style.display     = state === 'error'       ? 'block' : 'none';
-            document.getElementById('resultsContent').style.display = state === 'results'     ? 'flex'  : 'none';
-
-            if (state === 'placeholder') syncHeaderAvatar('idle');
-            else if (state === 'loading') syncHeaderAvatar('thinking');
-            else if (state === 'error') syncHeaderAvatar('error');
-            else if (state === 'results') syncHeaderAvatar('responding');
-        }
-
-        async function submitQuery() {
-            const question = document.getElementById('question').value.trim();
-            if (!question) { showError("Veuillez saisir une question."); return; }
-
-            const userMsgBox = document.getElementById('userMessageBox');
-            const userMsgTxt = document.getElementById('userMessageText');
-            userMsgTxt.textContent = question;
-            userMsgBox.style.display = 'block';
-
-            const imgName = document.getElementById('imageSelect').value.trim() || null;
-            const groupsStr = document.getElementById('userGroups').value.trim();
-            const groups = groupsStr ? groupsStr.split(',').map(s => s.trim()).filter(Boolean) : ["techniciens_stockage", "responsables"];
-            const useMock = document.getElementById('mockToggle').checked;
-            const usePrecomputed = document.getElementById('precomputedToggle').checked;
-
-            const payload = { question, user_groups: groups, image_name: imgName, use_mock: useMock, use_precomputed: usePrecomputed };
-
-            const btn = document.getElementById('submitBtn');
-            btn.disabled = true;
-            btn.innerHTML = '<span class="spinner"></span> <span>Traitement…</span>';
-
-            const sub = document.getElementById('loadingSubtitle');
-            if (usePrecomputed) sub.textContent = "Restitution des résultats pré-calculés…";
-            else if (useMock) sub.textContent = "Mode mock, réponse instantanée…";
-            else sub.textContent = "Inférence Ollama sur CPU, patience…";
-
-            showState('loading');
-            document.getElementById('statusText').style.display = 'none';
-            document.getElementById('mockBadge').style.display = 'none';
-            document.getElementById('precomputedBadge').style.display = 'none';
-
-            try {
-                const askHeaders = (window.MaintiDocAuth && window.MaintiDocAuth.csrfHeaders)
-                    ? window.MaintiDocAuth.csrfHeaders()
-                    : {'Content-Type': 'application/json'};
-                const res = await fetch('/api/ask', { method: 'POST', credentials: 'same-origin', headers: askHeaders, body: JSON.stringify(payload) });
-                let data;
-                try { data = await res.json(); } catch (e) { throw new Error("Réponse JSON invalide (HTTP " + res.status + ")"); }
-                if (!res.ok) throw new Error((data && data.detail) || "Erreur HTTP " + res.status);
-                displayResults(data);
-            } catch (err) {
-                showError(err.message || "Erreur inattendue.");
-            } finally {
-                btn.disabled = false;
-                btn.innerHTML = '<span>Interroger</span>';
-            }
-        }
-
-        function showError(msg) {
-            document.getElementById('errorMessage').textContent = msg;
-            const st = document.getElementById('statusText');
-            st.style.display = 'inline-block'; st.className = 'status-text status-error'; st.textContent = 'Erreur';
-            document.getElementById('mockBadge').style.display = 'none';
-            document.getElementById('precomputedBadge').style.display = 'none';
-            showState('error');
-        }
-
-        function displayResults(data) {
-            showState('results');
-
-            // Badges
-            const isPrecomputed = Boolean(data && data.metadata && (
-                data.metadata.is_precomputed || document.getElementById('precomputedToggle').checked));
-            const isMock = !isPrecomputed && Boolean(data && data.metadata && (
-                (data.metadata.llm_model && (data.metadata.llm_model.toLowerCase().includes('mock') || data.metadata.llm_model.toLowerCase().includes('fake')))
-                || document.getElementById('mockToggle').checked));
-
-            document.getElementById('precomputedBadge').style.display = isPrecomputed ? 'inline-block' : 'none';
-            document.getElementById('mockBadge').style.display = isMock ? 'inline-block' : 'none';
-
-            // Status
-            const st = document.getElementById('statusText');
-            const status = (data && data.status) || 'answered';
-            st.style.display = 'inline-block';
-            st.className = 'status-text status-' + status;
-            const ansLabel = document.getElementById('answerLabel');
-            if (status === 'abstained') { st.textContent = 'Refus'; ansLabel.textContent = 'Motif :'; }
-            else if (status === 'needs_clarification') { st.textContent = 'Clarification requise'; ansLabel.textContent = 'Question :'; }
-            else { st.textContent = 'Répondu'; ansLabel.textContent = 'Réponse :'; }
-
-            // Answer
-            document.getElementById('answerText').textContent = (data && data.answer) || 'Aucune réponse.';
-
-            // Sources (citations interactives + tableau)
-            const cits = (data && Array.isArray(data.citations)) ? data.citations : [];
-            if (window.MaintiDocSources) {
-                window.MaintiDocSources.render(cits, document.getElementById('question').value.trim());
-            }
-            if (window.MaintiDocFeedback) {
-                window.MaintiDocFeedback.resetForResponse(data);
-            }
-
-            // Observations
-            renderList('obsSection', 'obsList', (data && data.visual_observations) || []);
-
-            // Uncertainties
-            const uncs = [...((data && data.uncertainties) || [])];
-            if (data && Array.isArray(data.unconfirmed_hypotheses)) data.unconfirmed_hypotheses.forEach(h => uncs.push("Hypothèse : " + h));
-            renderList('uncSection', 'uncList', uncs);
-
-            // Ticket draft
-            const draftSec = document.getElementById('draftSection');
-            const draftTbl = document.getElementById('draftTable');
-            draftTbl.innerHTML = '';
-            if (data && data.proposed_action) {
-                draftSec.style.display = 'block';
-                const d = data.proposed_action;
-                const rows = [
-                    ['Équipement', d.equipment_id || '-'],
-                    ['Composant', d.component_id || '-'],
-                    ['Titre', d.title || '-'],
-                    ['Description', d.description || '-'],
-                    ['Sévérité', d.severity || '-'],
-                ];
-                rows.forEach(([k, v]) => {
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = '<th>' + esc(k) + '</th><td>' + esc(v) + '</td>';
-                    draftTbl.appendChild(tr);
-                });
-            } else { draftSec.style.display = 'none'; }
-
-            // Node trail
-            const nodes = (data && data.metadata && Array.isArray(data.metadata.visited_nodes)) ? data.metadata.visited_nodes : [];
-            const trail = document.getElementById('trailLine');
-            trail.innerHTML = nodes.map(n => '<span class="node-name">' + esc(n) + '</span>').join('<span class="arrow"> → </span>');
-
-            // Meta line
-            const meta = (data && data.metadata) || {};
-            const lat = meta.total_duration_seconds !== undefined ? meta.total_duration_seconds + ' s' : '-';
-            const llmCalls = meta.llm_calls !== undefined ? meta.llm_calls : 0;
-            const modelStr = llmCalls === 0 ? 'aucun appel LLM' : (meta.llm_model || '-');
-            document.getElementById('metaLine').textContent =
-                'Durée : ' + lat + ' · Modèle : ' + modelStr + ' · Appels LLM : ' + llmCalls + ' · Outils : ' + (meta.tool_calls ?? '-');
-        }
-
-        function renderList(sectionId, listId, items) {
-            const sec = document.getElementById(sectionId);
-            const ul = document.getElementById(listId);
-            ul.innerHTML = '';
-            if (items.length > 0) {
-                sec.style.display = 'block';
-                items.forEach(t => { const li = document.createElement('li'); li.textContent = t; ul.appendChild(li); });
-            } else { sec.style.display = 'none'; }
-        }
-
-        function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
-    </script>
+    <script src="/static/app.js"></script>
 </body>
 </html>

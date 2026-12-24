@@ -64,10 +64,12 @@ class AuthenticatedUser(BaseModel):
     """Server-verified identity and authorization groups."""
 
     user_id: str
+    email: str | None = None
     user_groups: list[str] = Field(default_factory=list)
     auth_method: str = "session"  # "session", "bearer", or "demo"
     csrf_token: str | None = None
     jti: str | None = None
+    db_id: int | None = None
 
 
 def hash_password(password: str, salt: bytes | None = None, iterations: int = PBKDF2_ITERATIONS) -> str:
@@ -103,16 +105,22 @@ def _get_dev_demo_users() -> dict[str, dict[str, Any]]:
     readonly_pwd = os.getenv("DEMO_READONLY_PASSWORD", "demo_reader_2026")
     return {
         "tech_demo": {
+            "email": "tech_demo@maintidoc.local",
             "password_hash": hash_password(tech_pwd, iterations=100_000),
             "groups": ["techniciens_stockage"],
+            "is_active": True,
         },
         "resp_demo": {
+            "email": "resp_demo@maintidoc.local",
             "password_hash": hash_password(resp_pwd, iterations=100_000),
             "groups": ["techniciens_stockage", "responsables"],
+            "is_active": True,
         },
         "lecteur_demo": {
+            "email": "lecteur_demo@maintidoc.local",
             "password_hash": hash_password(readonly_pwd, iterations=100_000),
             "groups": ["lecteurs"],
+            "is_active": True,
         },
     }
 
@@ -131,14 +139,19 @@ def load_user_directory(settings: Settings | None = None) -> dict[str, dict[str,
             for entry in raw:
                 uid = str(entry["user_id"]).strip()
                 users[uid] = {
+                    "email": str(entry.get("email") or f"{uid}@maintidoc.local").strip().lower(),
                     "password_hash": str(entry["password_hash"]),
                     "groups": [str(g) for g in entry.get("groups", [])],
+                    "is_active": bool(entry.get("is_active", True)),
                 }
         elif isinstance(raw, dict):
             for uid, entry in raw.items():
-                users[str(uid)] = {
+                uid_s = str(uid).strip()
+                users[uid_s] = {
+                    "email": str(entry.get("email") or f"{uid_s}@maintidoc.local").strip().lower(),
                     "password_hash": str(entry["password_hash"]),
                     "groups": [str(g) for g in entry.get("groups", [])],
+                    "is_active": bool(entry.get("is_active", True)),
                 }
         return users
 
@@ -150,22 +163,73 @@ def load_user_directory(settings: Settings | None = None) -> dict[str, dict[str,
     return _CACHED_DEV_USERS
 
 
+def _get_auth_store(cfg: Settings):
+    from app.core.auth_store import PostgresAuthStore
+
+    store = PostgresAuthStore(cfg)
+    if store.ensure_tables_ready():
+        return store
+    return None
+
+
+def sync_users_to_db(settings: Settings | None = None) -> int:
+    """Idempotently seed configured/demo users into PostgreSQL when available."""
+    cfg = settings or get_settings()
+    store = _get_auth_store(cfg)
+    if store is None:
+        return 0
+    return store.seed_accounts(load_user_directory(cfg))
+
+
 def authenticate_user(
     username: str,
     password: str,
     settings: Settings | None = None,
 ) -> AuthenticatedUser | None:
-    """Authenticate a user by username and PBKDF2-verified password."""
+    """Authenticate a user by email or username with PBKDF2-verified password."""
     cfg = settings or get_settings()
-    users = load_user_directory(cfg)
-    rec = users.get(username.strip())
-    if not rec:
+    identifier = (username or "").strip()
+    if not identifier or not password:
         return None
-    if not verify_password(password, rec["password_hash"]):
+
+    store = _get_auth_store(cfg)
+    if store is not None:
+        store.seed_accounts(load_user_directory(cfg))
+        rec = store.get_user_by_identifier(identifier)
+        if not rec or not rec.get("is_active", True):
+            return None
+        if not verify_password(password, rec["password_hash"]):
+            return None
+        return AuthenticatedUser(
+            user_id=str(rec["username"]),
+            email=str(rec["email"]),
+            user_groups=list(rec.get("groups") or [rec["role"]]),
+            auth_method="session",
+            db_id=int(rec["id"]),
+        )
+
+    users = load_user_directory(cfg)
+    id_lower = identifier.lower()
+    matched_uid: str | None = None
+    matched_rec: dict[str, Any] | None = None
+    if identifier in users:
+        matched_uid = identifier
+        matched_rec = users[identifier]
+    else:
+        for uid, rec in users.items():
+            if uid.lower() == id_lower or str(rec.get("email", "")).lower() == id_lower:
+                matched_uid = uid
+                matched_rec = rec
+                break
+
+    if not matched_uid or not matched_rec or not matched_rec.get("is_active", True):
+        return None
+    if not verify_password(password, matched_rec["password_hash"]):
         return None
     return AuthenticatedUser(
-        user_id=username.strip(),
-        user_groups=list(rec.get("groups", [])),
+        user_id=matched_uid,
+        email=matched_rec.get("email"),
+        user_groups=list(matched_rec.get("groups", [])),
         auth_method="session",
     )
 
@@ -187,6 +251,7 @@ def create_session_token(
     payload = {
         "sub": user.user_id,
         "user_id": user.user_id,
+        "email": user.email,
         "groups": list(user.user_groups),
         "user_groups": list(user.user_groups),
         "csrf": csrf_token,
@@ -199,6 +264,10 @@ def create_session_token(
     signing_input = f"{header_b64}.{payload_b64}".encode("ascii")
     sig_bytes = hmac.new(secret.encode("utf-8"), signing_input, hashlib.sha256).digest()
     sig_b64 = _b64url_encode(sig_bytes)
+    if user.db_id is not None:
+        store = _get_auth_store(cfg)
+        if store is not None:
+            store.record_session(user.db_id, jti, now + ttl)
     return f"{header_b64}.{payload_b64}.{sig_b64}", csrf_token
 
 
@@ -236,6 +305,12 @@ def verify_session_token(
     jti = payload.get("jti")
     if jti and jti in _REVOKED_JTIS:
         return None
+    if jti:
+        store = _get_auth_store(cfg)
+        if store is not None:
+            found_in_db, is_valid = store.validate_session(str(jti))
+            if found_in_db and not is_valid:
+                return None
 
     subject = payload.get("sub") or payload.get("user_id")
     if not subject:
@@ -244,6 +319,7 @@ def verify_session_token(
 
     return AuthenticatedUser(
         user_id=str(subject),
+        email=payload.get("email"),
         user_groups=[str(g) for g in groups],
         auth_method="jwt",
         csrf_token=payload.get("csrf"),
@@ -251,10 +327,14 @@ def verify_session_token(
     )
 
 
-def revoke_session(jti: str | None) -> None:
-    """Revoke a session identifier on logout."""
+def revoke_session(jti: str | None, settings: Settings | None = None) -> None:
+    """Revoke a session identifier on logout (memory + PostgreSQL when available)."""
     if jti:
         _REVOKED_JTIS.add(jti)
+        cfg = settings or get_settings()
+        store = _get_auth_store(cfg)
+        if store is not None:
+            store.revoke_session(jti)
 
 
 def set_auth_cookies(

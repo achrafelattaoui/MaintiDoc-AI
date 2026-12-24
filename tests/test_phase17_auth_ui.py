@@ -38,11 +38,14 @@ def _auth_settings() -> Settings:
 def test_frontend_contains_login_logout_and_csrf_wiring() -> None:
     html = Path("app/templates/index.html").read_text(encoding="utf-8")
     js = Path("app/static/auth.js").read_text(encoding="utf-8")
+    app_js = Path("app/static/app.js").read_text(encoding="utf-8")
     assert "/static/auth.js" in html
+    assert "/static/app.js" in html
     assert "loginModal" in html
     assert "authLoginBtn" in html
     assert "authLogoutBtn" in html
-    assert "csrfHeaders" in html
+    assert "csrfHeaders" in app_js
+    assert "onclick=" not in html
     assert "/api/login" in js
     assert "/api/logout" in js
     assert "/api/me" in js

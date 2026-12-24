@@ -13,7 +13,7 @@ import re
 import threading
 import time
 from collections import defaultdict, deque
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -96,7 +96,7 @@ def log_audit_event(
     cfg = get_settings()
     target = Path(log_path or cfg.AUDIT_LOG_PATH)
     record: dict[str, Any] = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": datetime.now(UTC).isoformat(),
         "event_type": event_type,
         "request_id": request_id,
         "user_pseudo": pseudonymize_user_id(user_id),
@@ -125,7 +125,7 @@ def enforce_audit_retention(
     if not target.is_file() or days <= 0:
         return 0
 
-    cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+    cutoff = datetime.now(UTC) - timedelta(days=days)
     kept: list[str] = []
     purged = 0
     with _AUDIT_LOCK:

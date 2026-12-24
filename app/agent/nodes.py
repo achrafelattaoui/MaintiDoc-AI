@@ -6,6 +6,8 @@ import json
 import re
 import time
 
+from langgraph.types import interrupt
+
 from app.agent.llm import LLMClient
 from app.agent.prompts import PromptRegistry
 from app.agent.safety import (
@@ -26,10 +28,9 @@ from app.agent.state import (
 from app.agent.tools import HistoryTool
 from app.core.audit import log_audit_event, redact_sensitive_text
 from app.core.config import get_settings
-from langgraph.types import interrupt
-from mcp_server.security import generate_approval_token
 from app.rag.citations import CitationReference, CitationStatus, validate_citations
 from app.rag.search import HybridRrfSearcher
+from mcp_server.security import generate_approval_token
 
 
 class AgentNodes:

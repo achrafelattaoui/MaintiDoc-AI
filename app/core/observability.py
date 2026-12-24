@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 import threading
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
-from typing import Any, Iterator
+from typing import Any
 
 from app.core.audit import redact_sensitive_text, sanitize_audit_details
 from app.core.config import Settings, get_settings

@@ -7,6 +7,7 @@ import json
 
 from fastapi.testclient import TestClient
 
+from app.agent.state import AgentOutput, CitationItem
 from app.core.auth import (
     _FAILED_LOGINS,
     AuthenticatedUser,
@@ -20,7 +21,6 @@ from app.core.observability import (
     is_langsmith_enabled,
     trace_agent_run,
 )
-from app.agent.state import AgentOutput, CitationItem
 from app.core.uploads import UploadValidationError, validate_uploaded_file
 from app.main import app
 from app.rag.ingest import clean_table_cell, compute_ingest_config_hash

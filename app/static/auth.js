@@ -27,24 +27,36 @@
         var badge = document.getElementById("authUserBadge");
         var loginBtn = document.getElementById("authLoginBtn");
         var logoutBtn = document.getElementById("authLogoutBtn");
+        var dashBtn = document.getElementById("dashboardBtn");
+        var groupsInput = document.getElementById("userGroups");
+        var groupsField = groupsInput ? groupsInput.closest(".form-group, div") : null;
         if (!badge || !loginBtn || !logoutBtn) return;
 
         if (!user) {
             badge.textContent = "Non connecté";
             loginBtn.style.display = "inline-block";
             logoutBtn.style.display = "none";
+            if (dashBtn) dashBtn.style.display = "none";
+            if (groupsField) groupsField.style.display = "none";
             return;
         }
 
-        var groups = Array.isArray(user.user_groups) && user.user_groups.length ? user.user_groups.join(", ") : "-";
+        var userGroups = Array.isArray(user.user_groups) ? user.user_groups : [];
+        var groups = userGroups.length ? userGroups.join(", ") : "-";
+        var isResponsable = userGroups.indexOf("responsables") !== -1;
+        if (dashBtn) {
+            dashBtn.style.display = isResponsable ? "inline-block" : "none";
+        }
         if (user.auth_method === "demo") {
             badge.textContent = "Mode démo (" + groups + ")";
             loginBtn.style.display = "inline-block";
             logoutBtn.style.display = "none";
+            if (groupsField) groupsField.style.display = "block";
         } else {
-            badge.textContent = user.user_id + " (" + groups + ")";
+            badge.textContent = (user.email || user.user_id) + " (" + groups + ")";
             loginBtn.style.display = "none";
             logoutBtn.style.display = "inline-block";
+            if (groupsField) groupsField.style.display = "none";
         }
     }
 
@@ -89,23 +101,28 @@
         var userEl = document.getElementById("loginUsername");
         var passEl = document.getElementById("loginPassword");
         var errEl = document.getElementById("loginError");
-        var username = userEl ? userEl.value.trim() : "";
+        var submitBtn = document.getElementById("loginSubmitBtn");
+        var identifier = userEl ? userEl.value.trim() : "";
         var password = passEl ? passEl.value : "";
 
-        if (!username || !password) {
+        if (!identifier || !password) {
             if (errEl) {
-                errEl.textContent = "Identifiant et mot de passe requis.";
+                errEl.textContent = "Email (ou nom d'utilisateur) et mot de passe requis.";
                 errEl.style.display = "block";
             }
             return;
         }
 
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = "Connexion en cours...";
+        }
         try {
             var res = await fetch("/api/login", {
                 method: "POST",
                 credentials: "same-origin",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ username: username, password: password }),
+                body: JSON.stringify({ username: identifier, password: password }),
             });
             var data = await res.json();
             if (!res.ok) {
@@ -122,6 +139,11 @@
             if (errEl) {
                 errEl.textContent = "Erreur réseau lors de la connexion.";
                 errEl.style.display = "block";
+            }
+        } finally {
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "Se connecter";
             }
         }
     }

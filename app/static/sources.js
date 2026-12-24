@@ -184,7 +184,10 @@
                 "&page=" +
                 encodeURIComponent(page);
 
-            var res = await fetch(url, { method: "GET" });
+            var res = await fetch(url, { method: "GET", credentials: "same-origin" });
+            if (res.status === 401 && window.MaintiDocAuth) {
+                window.MaintiDocAuth.openLoginModal();
+            }
             var data = null;
             try { data = await res.json(); } catch (_e) { data = null; }
             if (!res.ok) {

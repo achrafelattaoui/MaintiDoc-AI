@@ -49,7 +49,7 @@ def get_approval_secret() -> str:
 
 def compute_content_hash(title: str, description: str) -> str:
     """Compute deterministic SHA-256 hash of ticket title and description."""
-    norm_content = f"{title.strip()}\n{description.strip()}".encode("utf-8")
+    norm_content = f"{title.strip()}\n{description.strip()}".encode()
     return hashlib.sha256(norm_content).hexdigest()
 
 

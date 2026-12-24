@@ -115,9 +115,13 @@
         try {
             var res = await fetch("/api/feedback", {
                 method: "POST",
+                credentials: "same-origin",
                 headers: _csrfHeaders(),
                 body: JSON.stringify(payload),
             });
+            if (res.status === 401 && window.MaintiDocAuth) {
+                window.MaintiDocAuth.openLoginModal();
+            }
             var data = null;
             try { data = await res.json(); } catch (_e) { data = null; }
             if (!res.ok) {
@@ -135,8 +139,13 @@
         try {
             var res = await fetch("/api/feedback/" + encodeURIComponent(_currentResponseId), {
                 method: "DELETE",
+                credentials: "same-origin",
                 headers: _csrfHeaders(),
             });
+            if (res.status === 401 && window.MaintiDocAuth) {
+                window.MaintiDocAuth.openLoginModal();
+                return;
+            }
             if (res.ok) {
                 _applySavedState(null, "Avis retiré.");
             }
@@ -162,7 +171,13 @@
         errBox.style.display = "none";
 
         try {
-            var res = await fetch("/api/feedback/dashboard", { method: "GET" });
+            var res = await fetch("/api/feedback/dashboard", {
+                method: "GET",
+                credentials: "same-origin",
+            });
+            if (res.status === 401 && window.MaintiDocAuth) {
+                window.MaintiDocAuth.openLoginModal();
+            }
             var data = null;
             try { data = await res.json(); } catch (_e) { data = null; }
             if (!res.ok) {
