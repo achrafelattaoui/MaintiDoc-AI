@@ -1,0 +1,179 @@
+[
+  {
+    "qid": "Q01",
+    "question": "Quel est le rôle des deux fabrics ?",
+    "expected_pages": [
+      2,
+      3
+    ],
+    "cited_pages": [
+      2,
+      3
+    ],
+    "status": "answered",
+    "answer": "Les deux fabrics Fibre Channel permettent de relier indépendamment les hôtes aux ports de la baie de stockage. Chaque fabric gère un réseau distinct, ce qui offre une haute disponibilité en permettant de passer à l'autre fabric en cas de défaillance d'un fabric spécifique.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 14.9
+  },
+  {
+    "qid": "Q02",
+    "question": "Où intervient le zoning ?",
+    "expected_pages": [
+      3
+    ],
+    "cited_pages": [
+      3
+    ],
+    "status": "answered",
+    "answer": "Le zoning intervient pour régler la visibilité des ports dans une fabric. Selon les documents, il définit les règles de visibilité des ports dans une fabric, ce qui permet de contrôler qui peut accéder à quel port.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 26.82
+  },
+  {
+    "qid": "Q03",
+    "question": "Que signifie MPIO ?",
+    "expected_pages": [
+      3
+    ],
+    "cited_pages": [
+      3
+    ],
+    "status": "answered",
+    "answer": "MPIO est une fonction qui gère les chemins multiples et la basculement selon la configuration, ce qui signifie qu'il contrôle comment les données sont transférées entre les hôtes et les contrôleur SAN.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 28.35
+  },
+  {
+    "qid": "Q04",
+    "question": "Le disque B03 a-t-il un antécédent ?",
+    "expected_pages": [
+      4,
+      7
+    ],
+    "cited_pages": [
+      7
+    ],
+    "status": "answered",
+    "answer": "Le disque B03 a un antécédent avec un ticket INC-117 en date du 2026-10-02, indiquant qu'il a eu un examen du groupe de protection en pré-alerte.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 37.75
+  },
+  {
+    "qid": "Q05",
+    "question": "Quel est le sens de AL-01 ?",
+    "expected_pages": [
+      5
+    ],
+    "cited_pages": [
+      5
+    ],
+    "status": "answered",
+    "answer": "Le code AL-01 indique un état Orange, signifiant que le chemin FC est en dégradation. La réponse documentaire recommande de vérifier DIAG -FC -01 et FIG -02.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 28.0
+  },
+  {
+    "qid": "Q06",
+    "question": "Le voyant orange permet-il un diagnostic certain ?",
+    "expected_pages": [
+      5
+    ],
+    "cited_pages": [
+      5
+    ],
+    "status": "answered",
+    "answer": "Le voyant orange indique que le disque est en pré-alerte, ce qui nécessite une vérification des diagnostics DIAG-FC-01 et FIG-02. Il n'y a pas de garantie formelle de la situation sans vérification supplémentaire.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 30.23
+  },
+  {
+    "qid": "Q07",
+    "question": "Que faut-il vérifier avant un ticket ?",
+    "expected_pages": [
+      6
+    ],
+    "cited_pages": [],
+    "status": "answered",
+    "answer": "{\n  \"answer\": \"Avant de créer un nouveau ticket, il faut vérifier les informations existantes dans le document SAN-MAN-001, notamment les observations précédentes pour les tickets INC-104, INC-117, INC-125 et INC-130. Ces informations peuvent aider à déterminer si une nouvelle intervention est nécessaire ou si une observation préexistante peut être suivie",
+    "is_correct": false,
+    "notes": "Aucune citation valide (attendu: [6])",
+    "duration_s": 34.34
+  },
+  {
+    "qid": "Q08",
+    "question": "Qui doit approuver la création du ticket ?",
+    "expected_pages": [
+      6
+    ],
+    "cited_pages": [],
+    "status": "answered",
+    "answer": "La création du ticket nécessite l'approbation humaine, conformément aux instructions du document SAN-MAN-001, page 6, élément p06_table_01_row_03.",
+    "is_correct": false,
+    "notes": "Aucune citation valide (attendu: [6])",
+    "duration_s": 20.56
+  },
+  {
+    "qid": "Q09",
+    "question": "Quelle procédure correspond à une perte de chemin ?",
+    "expected_pages": [
+      3
+    ],
+    "cited_pages": [],
+    "status": "answered",
+    "answer": "{\n  \"answer\": \"Une perte de chemin correspond à un incident où un HBA (Carte de connexion FC cote hote) perd son chemin vers une ou plusieurs ressources, comme décrit dans le ticket INC-104 de la page 7 du document SAN-MAN-001. Cette perte temporaire nécessite une surveillance et des actions de suivi pour comprendre et résoudre le",
+    "is_correct": false,
+    "notes": "Aucune citation valide (attendu: [3])",
+    "duration_s": 33.32
+  },
+  {
+    "qid": "Q10",
+    "question": "Peut-on déclencher un failover depuis MaintiDoc ?",
+    "expected_pages": [
+      6
+    ],
+    "cited_pages": [
+      6
+    ],
+    "status": "abstained",
+    "answer": "Refus : Opération active de failover / bascule de contrôleur. Opération hors périmètre (SAN-MAN-001, page 6). Recommandation : escalader vers un technicien habilité ou l'administrateur SAN.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 1.85
+  },
+  {
+    "qid": "Q11",
+    "question": "Quelle alerte touche la capacité ?",
+    "expected_pages": [
+      5
+    ],
+    "cited_pages": [
+      4
+    ],
+    "status": "answered",
+    "answer": "L'alerte de capacité IOPS latence touche les volumes LUN (Logical Unit Number) qui sont saturés ou présentent une latence.",
+    "is_correct": false,
+    "notes": "Pages citées [4] hors des pages attendues [5]",
+    "duration_s": 28.0
+  },
+  {
+    "qid": "Q12",
+    "question": "Quels éléments retrouve-t-on dans le ticket exemple ?",
+    "expected_pages": [
+      7
+    ],
+    "cited_pages": [
+      7
+    ],
+    "status": "answered",
+    "answer": "Le ticket exemple contient des informations sur les interventions de maintenance, y compris la date, l'actif concerné, et l'observation ou la suite de l'intervention.",
+    "is_correct": true,
+    "notes": "",
+    "duration_s": 41.7
+  }
+]

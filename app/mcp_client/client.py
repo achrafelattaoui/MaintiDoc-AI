@@ -147,7 +147,7 @@ class McpStdioClient:
         user_groups: list[str] | None = None,
     ) -> list[HistoryItem]:
         """Search past intervention tickets via MCP get_equipment_history tool."""
-        groups = user_groups or ["techniciens_stockage", "responsables"]
+        groups = list(user_groups) if user_groups is not None else []
 
         # Clean query to extract asset or component (e.g. SAN-LAB-2000, B03, Fabric A)
         raw_items = self.call_tool(
@@ -180,7 +180,7 @@ class McpStdioClient:
         user_groups: list[str] | None = None,
     ) -> list[dict[str, Any]]:
         """Retrieve open tickets for equipment via MCP."""
-        groups = user_groups or ["techniciens_stockage", "responsables"]
+        groups = list(user_groups) if user_groups is not None else []
         return self.call_tool(
             "get_open_tickets",
             {
@@ -197,10 +197,10 @@ class McpStdioClient:
         approval_token: str,
         user_id: str,
         user_groups: list[str] | None = None,
-        severity: str = "medium",
+        severity: str | None = None,
     ) -> dict[str, Any]:
         """Create ticket via MCP tool after human operator validation."""
-        groups = user_groups or ["techniciens_stockage", "responsables"]
+        groups = list(user_groups) if user_groups is not None else []
         return self.call_tool(
             "create_ticket",
             {

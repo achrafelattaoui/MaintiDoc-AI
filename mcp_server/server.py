@@ -17,16 +17,38 @@ from typing import Any
 
 import psycopg
 from psycopg.rows import dict_row
+from pydantic import BaseModel, Field, ValidationError
 
 from mcp_server.security import (
-    DEFAULT_APPROVAL_SECRET,
     compute_idempotency_key,
+    get_approval_secret,
     hash_token_identifier,
     verify_approval_token,
 )
 
 # Standard authorized groups for maintenance operations
 AUTHORIZED_MAINTENANCE_GROUPS = {"techniciens_stockage", "responsables"}
+
+
+class GetEquipmentHistoryArgs(BaseModel):
+    equipment_id: str = Field(..., min_length=1, max_length=64)
+    user_groups: list[str] = Field(..., min_length=1, max_length=20)
+    limit: int = Field(default=5, ge=1, le=20)
+
+
+class GetOpenTicketsArgs(BaseModel):
+    equipment_id: str = Field(..., min_length=1, max_length=64)
+    user_groups: list[str] = Field(..., min_length=1, max_length=20)
+
+
+class CreateTicketArgs(BaseModel):
+    equipment_id: str = Field(..., min_length=1, max_length=64)
+    title: str = Field(..., min_length=1, max_length=256)
+    description: str = Field(..., min_length=1, max_length=2000)
+    approval_token: str = Field(..., min_length=10, max_length=2048)
+    user_id: str = Field(..., min_length=1, max_length=64)
+    user_groups: list[str] = Field(..., min_length=1, max_length=20)
+    severity: str | None = Field(default=None, pattern="^(low|medium|high|critical)$")
 
 
 def get_db_connection() -> psycopg.Connection:
@@ -61,8 +83,8 @@ def log_metadata(action: str, metadata: dict[str, Any]) -> None:
 class McpServer:
     """Stdio-based JSON-RPC 2.0 server providing maintenance tools."""
 
-    def __init__(self, secret_key: str = DEFAULT_APPROVAL_SECRET) -> None:
-        self.secret_key = secret_key
+    def __init__(self, secret_key: str | None = None) -> None:
+        self.secret_key = secret_key if secret_key is not None else get_approval_secret()
 
     def handle_request(self, req: dict[str, Any]) -> dict[str, Any]:
         """Process incoming JSON-RPC 2.0 message."""
@@ -172,22 +194,27 @@ class McpServer:
 
         try:
             if name == "get_equipment_history":
+                validated = GetEquipmentHistoryArgs(**args)
                 res = self._get_equipment_history(
-                    equipment_id=args["equipment_id"],
-                    limit=args.get("limit", 5),
+                    equipment_id=validated.equipment_id,
+                    user_groups=validated.user_groups,
+                    limit=validated.limit,
                 )
             elif name == "get_open_tickets":
+                validated = GetOpenTicketsArgs(**args)
                 res = self._get_open_tickets(
-                    equipment_id=args["equipment_id"],
+                    equipment_id=validated.equipment_id,
+                    user_groups=validated.user_groups,
                 )
             elif name == "create_ticket":
+                validated = CreateTicketArgs(**args)
                 res = self._create_ticket(
-                    equipment_id=args["equipment_id"],
-                    title=args["title"],
-                    description=args["description"],
-                    approval_token=args["approval_token"],
-                    user_id=args["user_id"],
-                    severity=args.get("severity"),
+                    equipment_id=validated.equipment_id,
+                    title=validated.title,
+                    description=validated.description,
+                    approval_token=validated.approval_token,
+                    user_id=validated.user_id,
+                    severity=validated.severity,
                 )
             else:
                 return {
@@ -203,45 +230,58 @@ class McpServer:
                 "id": req_id,
                 "result": {"content": [{"type": "text", "text": json.dumps(res, ensure_ascii=False)}]},
             }
+        except ValidationError as exc:
+            log_metadata("TOOL_VALIDATION_ERROR", {"tool": name, "errors": len(exc.errors())})
+            return {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32602, "message": "Paramètres invalides pour l'outil MCP."},
+            }
         except PermissionError as exc:
-            elapsed = time.perf_counter() - t0
-            log_metadata("TOOL_EXEC", {"tool": name, "status": "rejected", "error": str(exc), "duration_ms": round(elapsed * 1000, 2)})
+            log_metadata("TOOL_PERMISSION_DENIED", {"tool": name})
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "error": {"code": 403, "message": str(exc)},
             }
         except ValueError as exc:
-            elapsed = time.perf_counter() - t0
-            log_metadata("TOOL_EXEC", {"tool": name, "status": "conflict", "error": str(exc), "duration_ms": round(elapsed * 1000, 2)})
+            log_metadata("TOOL_VALUE_ERROR", {"tool": name})
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
                 "error": {"code": 409, "message": str(exc)},
             }
-        except Exception as exc:
-            elapsed = time.perf_counter() - t0
-            log_metadata("TOOL_EXEC", {"tool": name, "status": "error", "error": type(exc).__name__, "duration_ms": round(elapsed * 1000, 2)})
+        except Exception:
+            log_metadata("TOOL_INTERNAL_ERROR", {"tool": name})
             return {
                 "jsonrpc": "2.0",
                 "id": req_id,
-                "error": {"code": 500, "message": str(exc)},
+                "error": {"code": -32603, "message": "Erreur interne du serveur MCP."},
             }
 
-    def _get_equipment_history(self, equipment_id: str, limit: int = 5) -> list[dict[str, Any]]:
-        """Retrieve historical tickets for an asset from PostgreSQL."""
+    def _get_equipment_history(
+        self,
+        equipment_id: str,
+        user_groups: list[str] | None = None,
+        limit: int = 5,
+    ) -> list[dict[str, Any]]:
+        """Retrieve historical tickets for an asset from PostgreSQL with RBAC filtering."""
+        groups = list(user_groups or [])
+        if not groups:
+            return []
         with get_db_connection() as conn:
             with conn.cursor() as cur:
-                # Matches asset ID or disk/subcomponent within equipment
+                # Matches asset ID or disk/subcomponent within equipment AND enforces ticket RBAC
                 cur.execute(
                     """
                     SELECT ticket_id, equipment_id, title, description, status, severity, created_at
                     FROM tickets
-                    WHERE equipment_id ILIKE %s OR title ILIKE %s OR description ILIKE %s
+                    WHERE (equipment_id ILIKE %s OR title ILIKE %s OR description ILIKE %s)
+                      AND access_groups && %s::text[]
                     ORDER BY created_at DESC
                     LIMIT %s;
                     """,
-                    (f"%{equipment_id}%", f"%{equipment_id}%", f"%{equipment_id}%", limit),
+                    (f"%{equipment_id}%", f"%{equipment_id}%", f"%{equipment_id}%", groups, limit),
                 )
                 rows = cur.fetchall()
                 results = []
@@ -258,8 +298,15 @@ class McpServer:
                     })
                 return results
 
-    def _get_open_tickets(self, equipment_id: str) -> list[dict[str, Any]]:
-        """Retrieve open/active tickets for an asset."""
+    def _get_open_tickets(
+        self,
+        equipment_id: str,
+        user_groups: list[str] | None = None,
+    ) -> list[dict[str, Any]]:
+        """Retrieve open/active tickets for an asset with RBAC filtering."""
+        groups = list(user_groups or [])
+        if not groups:
+            return []
         with get_db_connection() as conn:
             with conn.cursor() as cur:
                 cur.execute(
@@ -268,9 +315,10 @@ class McpServer:
                     FROM tickets
                     WHERE (equipment_id ILIKE %s OR title ILIKE %s)
                       AND status = 'open'
+                      AND access_groups && %s::text[]
                     ORDER BY created_at DESC;
                     """,
-                    (f"%{equipment_id}%", f"%{equipment_id}%"),
+                    (f"%{equipment_id}%", f"%{equipment_id}%", groups),
                 )
                 rows = cur.fetchall()
                 results = []

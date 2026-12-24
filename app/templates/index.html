@@ -8,7 +8,13 @@
 </head>
 <body>
     <header>
-        <span class="header-title">MaintiDoc — assistant de maintenance SAN</span>
+        <div class="header-brand">
+            <span id="headerAvatarMount" data-maintidoc-avatar data-size="sm" data-state="idle"></span>
+            <span class="header-title">MaintiDoc — assistant de maintenance SAN</span>
+        </div>
+        <div class="header-actions">
+            <button type="button" id="dashboardBtn" class="btn-header-secondary" onclick="MaintiDocFeedback.openDashboard()">Qualité &amp; Feedback</button>
+        </div>
     </header>
 
     <div class="container">
@@ -30,12 +36,35 @@
             <div>
                 <label for="question">Question :</label>
                 <textarea id="question" rows="3" placeholder="Ex : Quel est le sens du code AL-01 ?"></textarea>
+                <div id="audioPanel" data-audio-state="idle">
+                    <div class="audio-controls-row">
+                        <button type="button" id="micBtn" class="audio-btn" onclick="MaintiDocAudio.toggleRecording()">🎤 Dicter</button>
+                        <button type="button" id="micCancelBtn" class="preset-btn" style="display:none;" onclick="MaintiDocAudio.cancelRecording()">Annuler</button>
+                        <label for="audioFileInput" class="audio-file-label">📁 Importer audio</label>
+                        <input type="file" id="audioFileInput" accept=".wav,.mp3,.m4a,.webm,audio/*" style="display:none;" onchange="MaintiDocAudio.handleFileSelect(this)">
+                        <span id="audioRecBadge" class="audio-rec-badge" style="display:none;">
+                            <span class="audio-rec-dot"></span>
+                            <span>Enregistrement</span>
+                            <span id="audioRecTimer">00:00</span>
+                        </span>
+                    </div>
+                    <div id="audioStatusText" class="audio-status-text" style="display:none;"></div>
+                    <div id="transcriptionBox" class="transcription-box" style="display:none;">
+                        <div id="transcriptionMeta" class="transcription-meta"></div>
+                        <textarea id="transcriptionDraft" rows="2" placeholder="Vérifiez ou corrigez la transcription…"></textarea>
+                        <div class="transcription-actions">
+                            <button type="button" id="editTranscriptBtn" class="preset-btn" onclick="MaintiDocAudio.focusEdit()">Modifier</button>
+                            <button type="button" id="sendTranscriptBtn" class="source-view-btn" onclick="MaintiDocAudio.sendToRag()">Envoyer à MaintiDoc AI</button>
+                        </div>
+                        <p class="meta-line" style="margin:0;">Parole humaine uniquement (pas de diagnostic acoustique moteur/vibration).</p>
+                    </div>
+                </div>
             </div>
 
             <div>
                 <label for="imageSelect">Image technique (optionnel) :</label>
                 <select id="imageSelect">
-                    <option value="">Aucune image</option>
+                    <option value="">Aucune image (texte seul)</option>
                     <option value="SAN-MAN-001_p05_image_01.png">Page 5 — Voyants et alarmes</option>
                     <option value="SAN-MAN-001_p03_image_01.png">Page 3 — Architecture SAN</option>
                     <option value="SAN-MAN-001_p04_image_01.png">Page 4 — Câblage et contrôleurs</option>
@@ -45,7 +74,7 @@
 
             <div>
                 <label for="userGroups">Groupes (démo, sans authentification) :</label>
-                <input type="text" id="userGroups" value="techniciens_stockage,responsables">
+                <input type="text" id="userGroups" value="techniciens_stockage">
             </div>
 
             <div class="checkbox-row">
@@ -74,40 +103,87 @@
                 </div>
             </div>
 
-            <!-- Placeholder -->
-            <div id="placeholder" style="color:#888; text-align:center; padding:3rem 1rem;">
+            <!-- Placeholder (Idle) -->
+            <div id="placeholder" style="color:#888; text-align:center; padding:2.5rem 1rem;">
+                <div style="display:flex; justify-content:center; margin-bottom:0.6rem;">
+                    <span data-maintidoc-avatar data-size="lg" data-state="idle"></span>
+                </div>
+                <p style="font-size:0.85rem; font-weight:600; color:#1f4e79; margin-bottom:0.25rem;">MaintiDoc AI</p>
                 <p style="font-size:0.95rem;">En attente d'une question.</p>
             </div>
 
-            <!-- Loading -->
-            <div id="loadingState" style="display:none; text-align:center; padding:3rem 1rem;">
-                <div class="spinner" style="margin:0 auto; width:28px; height:28px; border-width:3px;"></div>
-                <p id="loadingSubtitle" style="margin-top:1rem; font-size:0.85rem; color:#888;">
+            <!-- Loading (Thinking) -->
+            <div id="loadingState" style="display:none; text-align:center; padding:2.5rem 1rem;">
+                <div style="display:flex; justify-content:center; margin-bottom:0.75rem;">
+                    <span data-maintidoc-avatar data-size="lg" data-state="thinking"></span>
+                </div>
+                <div class="spinner" style="margin:0 auto; width:24px; height:24px; border-width:3px;"></div>
+                <p id="loadingSubtitle" style="margin-top:0.8rem; font-size:0.85rem; color:#555;">
                     Traitement en cours…
                 </p>
             </div>
 
             <!-- Error -->
             <div id="errorState" style="display:none;">
-                <div class="error-box">
-                    <strong>Erreur</strong><br>
-                    <span id="errorMessage">Impossible d'obtenir la réponse.</span>
+                <div class="error-row">
+                    <span data-maintidoc-avatar data-size="md" data-state="error"></span>
+                    <div class="error-box">
+                        <strong>MaintiDoc AI — Erreur</strong><br>
+                        <span id="errorMessage">Impossible d'obtenir la réponse.</span>
+                    </div>
                 </div>
             </div>
 
-            <!-- Results -->
-            <div id="resultsContent" style="display:none; display:flex; flex-direction:column; gap:1rem; display:none;">
+            <!-- Results (Responding) -->
+            <div id="resultsContent" style="display:none; flex-direction:column; gap:1rem;">
 
-                <div>
-                    <label id="answerLabel">Réponse :</label>
-                    <div id="answerText" class="answer-box"></div>
+                <div id="userMessageBox" class="user-message-bubble" style="display:none;">
+                    <span class="user-message-label">Vous</span>
+                    <span id="userMessageText"></span>
+                </div>
+
+                <div class="assistant-response-row">
+                    <span id="responseAvatarMount" data-maintidoc-avatar data-size="md" data-state="responding"></span>
+                    <div class="assistant-response-body">
+                        <div class="assistant-identity">
+                            <span class="assistant-name">MaintiDoc AI</span>
+                            <span id="answerLabel" style="font-size:0.8rem; color:#666;">· Réponse</span>
+                        </div>
+                        <div id="answerText" class="answer-box"></div>
+                        <div class="sources-actions-bar">
+                            <button type="button" id="sourcesToggleBtn" class="btn-sources-toggle" style="display:none;" onclick="MaintiDocSources.toggle()">Sources utilisées (0)</button>
+                            <div id="inlineCitationsRow" class="inline-citations-row" style="display:none;"></div>
+                        </div>
+                        <div id="feedbackBar" class="feedback-bar" style="display:none;">
+                            <button type="button" id="btnThumbUp" class="feedback-btn" onclick="MaintiDocFeedback.sendPositive()">👍 Utile</button>
+                            <button type="button" id="btnThumbDown" class="feedback-btn" onclick="MaintiDocFeedback.openNegativeForm()">👎 Non utile</button>
+                            <button type="button" id="btnFeedbackRemove" class="feedback-remove-btn" style="display:none;" onclick="MaintiDocFeedback.removeFeedback()">Retirer</button>
+                            <span id="feedbackStatusMsg" class="feedback-status-msg" style="display:none;"></span>
+                        </div>
+                        <div id="negativeFeedbackForm" class="negative-feedback-form" style="display:none;">
+                            <label for="feedbackCategory">Motif du feedback négatif :</label>
+                            <select id="feedbackCategory">
+                                <option value="reponse_incorrecte">Réponse incorrecte</option>
+                                <option value="reponse_incomplete">Réponse incomplète</option>
+                                <option value="sources_non_pertinentes">Sources non pertinentes</option>
+                                <option value="reponse_hors_sujet">Réponse hors sujet</option>
+                                <option value="autre">Autre</option>
+                            </select>
+                            <label for="feedbackComment">Commentaire (optionnel, max 500 caractères) :</label>
+                            <textarea id="feedbackComment" rows="2" maxlength="500" placeholder="Précisez ce qui manque ou est inexact…"></textarea>
+                            <div style="display:flex; gap:0.5rem;">
+                                <button type="button" class="source-view-btn" onclick="MaintiDocFeedback.sendNegative()">Envoyer</button>
+                                <button type="button" class="preset-btn" onclick="MaintiDocFeedback.closeNegativeForm()">Annuler</button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Sources table -->
                 <div id="sourcesSection" style="display:none;">
                     <label>Sources :</label>
                     <table class="sources-table">
-                        <thead><tr><th>Document</th><th>Version</th><th>Page</th><th>Élément</th></tr></thead>
+                        <thead><tr><th>Réf.</th><th>Document</th><th>Version</th><th>Page</th><th>Élément</th><th>Action</th></tr></thead>
                         <tbody id="sourcesBody"></tbody>
                     </table>
                 </div>
@@ -142,7 +218,78 @@
         </div>
     </div>
 
+    <!-- Source Document Viewer Modal -->
+    <div id="sourceViewerModal" class="source-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="sourceModalTitle" onclick="if (event.target === this) MaintiDocSources.close()">
+        <div class="source-modal-dialog">
+            <div class="source-modal-header">
+                <div class="source-modal-title-wrap">
+                    <span data-maintidoc-avatar data-size="sm" data-state="responding"></span>
+                    <span id="sourceModalTitle" class="source-modal-title">Source documentaire</span>
+                </div>
+                <button type="button" class="source-modal-close" aria-label="Fermer" onclick="MaintiDocSources.close()">Fermer</button>
+            </div>
+            <div class="source-modal-content">
+                <div id="sourceViewerLoading" style="display:none; text-align:center; padding:1.5rem;">
+                    <div class="spinner" style="margin:0 auto; width:22px; height:22px;"></div>
+                    <p style="margin-top:0.6rem; font-size:0.85rem; color:#666;">Chargement de la source…</p>
+                </div>
+                <div id="sourceViewerError" class="error-box" style="display:none;">
+                    <strong>Source indisponible</strong><br>
+                    <span id="sourceViewerErrorMsg">Impossible de consulter cette référence.</span>
+                </div>
+                <div id="sourceViewerBody" style="display:none; flex-direction:column; gap:0.85rem;">
+                    <div id="sourceViewerMeta" class="source-meta-banner"></div>
+                    <div>
+                        <label>Extrait exact utilisé comme preuve :</label>
+                        <div id="sourceViewerExcerpt" class="source-excerpt-box"></div>
+                    </div>
+                    <div id="sourceViewerImageWrap" class="source-image-wrap" style="display:none;">
+                        <img id="sourceViewerImage" src="" alt="">
+                        <p id="sourceViewerImageCaption" class="meta-line"></p>
+                    </div>
+                    <div id="sourceViewerPdfWrap" style="display:none;">
+                        <label>Document PDF (page ciblée) :</label>
+                        <iframe id="sourcePdfFrame" class="source-pdf-frame" title="Visionneuse PDF MaintiDoc"></iframe>
+                    </div>
+                    <div id="sourcePdfFallback" class="meta-line" style="display:none;">
+                        Le fichier PDF complet n'est pas disponible pour ce document ; l'extrait et les métadonnées restent consultables ci-dessus.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Quality & Feedback Dashboard Modal (responsables only) -->
+    <div id="qualityDashboardModal" class="source-modal-backdrop" style="display:none;" role="dialog" aria-modal="true" aria-labelledby="qualityDashboardTitle" onclick="if (event.target === this) MaintiDocFeedback.closeDashboard()">
+        <div class="source-modal-dialog">
+            <div class="source-modal-header">
+                <div class="source-modal-title-wrap">
+                    <span data-maintidoc-avatar data-size="sm" data-state="responding"></span>
+                    <span id="qualityDashboardTitle" class="source-modal-title">Dashboard Qualité &amp; Feedbacks</span>
+                </div>
+                <button type="button" class="source-modal-close" aria-label="Fermer" onclick="MaintiDocFeedback.closeDashboard()">Fermer</button>
+            </div>
+            <div class="source-modal-content">
+                <div id="qualityDashboardError" class="error-box" style="display:none;">
+                    <strong>Accès restreint</strong><br>
+                    <span id="qualityDashboardErrorMsg">Accès réservé au rôle responsables.</span>
+                </div>
+                <div id="qualityDashboardBody" style="display:flex; flex-direction:column; gap:0.85rem;"></div>
+            </div>
+        </div>
+    </div>
+
+    <script src="/static/avatar.js"></script>
+    <script src="/static/sources.js"></script>
+    <script src="/static/feedback.js"></script>
+    <script src="/static/audio.js"></script>
     <script>
+        function syncHeaderAvatar(state) {
+            if (!window.MaintiDocAvatar) return;
+            const el = document.querySelector('#headerAvatarMount .maintidoc-avatar');
+            if (el) window.MaintiDocAvatar.setState(el, state);
+        }
+
         function setPreset(key) {
             const q = document.getElementById('question');
             const img = document.getElementById('imageSelect');
@@ -163,11 +310,21 @@
             document.getElementById('loadingState').style.display   = state === 'loading'     ? 'block' : 'none';
             document.getElementById('errorState').style.display     = state === 'error'       ? 'block' : 'none';
             document.getElementById('resultsContent').style.display = state === 'results'     ? 'flex'  : 'none';
+
+            if (state === 'placeholder') syncHeaderAvatar('idle');
+            else if (state === 'loading') syncHeaderAvatar('thinking');
+            else if (state === 'error') syncHeaderAvatar('error');
+            else if (state === 'results') syncHeaderAvatar('responding');
         }
 
         async function submitQuery() {
             const question = document.getElementById('question').value.trim();
             if (!question) { showError("Veuillez saisir une question."); return; }
+
+            const userMsgBox = document.getElementById('userMessageBox');
+            const userMsgTxt = document.getElementById('userMessageText');
+            userMsgTxt.textContent = question;
+            userMsgBox.style.display = 'block';
 
             const imgName = document.getElementById('imageSelect').value.trim() || null;
             const groupsStr = document.getElementById('userGroups').value.trim();
@@ -240,19 +397,14 @@
             // Answer
             document.getElementById('answerText').textContent = (data && data.answer) || 'Aucune réponse.';
 
-            // Sources
-            const srcSec = document.getElementById('sourcesSection');
-            const srcBody = document.getElementById('sourcesBody');
-            srcBody.innerHTML = '';
+            // Sources (citations interactives + tableau)
             const cits = (data && Array.isArray(data.citations)) ? data.citations : [];
-            if (cits.length > 0) {
-                srcSec.style.display = 'block';
-                cits.forEach(c => {
-                    const tr = document.createElement('tr');
-                    tr.innerHTML = '<td>' + esc(c.document_id || '-') + '</td><td>' + esc(c.version || '-') + '</td><td>' + (c.page ?? '-') + '</td><td>' + esc(c.element_id || '-') + '</td>';
-                    srcBody.appendChild(tr);
-                });
-            } else { srcSec.style.display = 'none'; }
+            if (window.MaintiDocSources) {
+                window.MaintiDocSources.render(cits, document.getElementById('question').value.trim());
+            }
+            if (window.MaintiDocFeedback) {
+                window.MaintiDocFeedback.resetForResponse(data);
+            }
 
             // Observations
             renderList('obsSection', 'obsList', (data && data.visual_observations) || []);

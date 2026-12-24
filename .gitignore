@@ -1,5 +1,6 @@
 # Environment and Secrets
 .env
+.env.*
 *.env.local
 *.env.*.local
 !.env.example
@@ -34,20 +35,31 @@ venv/
 ENV/
 env/
 
-# Data directories (raw manuals, processed chunks)
+# Data directories (raw manuals, processed chunks) & Uploads
 data/raw/
 data/processed/
 !data/metadata.example.csv
+uploads/
+datasets/private/
 
-# Local persistence & Docker volumes
+# Local persistence, logs & Docker volumes
+logs/
+*.log
 pg_data/
+postgres_data/
+pgdata/
+*.dump
 qdrant_data/
 minio_data/
 
-# Machine Learning artifacts, model weights, cache
+# Machine Learning artifacts, model weights, checkpoints, GGUF
 models/
 checkpoints/
+training/outputs/
+*.gguf
 *.pt
+*.pth
+*.ckpt
 *.safetensors
 *.bin
 *.onnx
@@ -61,14 +73,10 @@ mlruns/
 htmlcov/
 .mypy_cache/
 
-# IDE & OS files
+# IDE, OS & Scratch
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
 Desktop.ini
-
-# Scratch scripts
 scratch/
-
-

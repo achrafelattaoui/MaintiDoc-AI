@@ -1,0 +1,73 @@
+{
+  "document_id": "SAN-MAN-001",
+  "source_pdf": "legacy/Manuel_Maintenance_SAN_Projet_Integrateur.pdf",
+  "reference_revision": "1.1",
+  "annex_revision_inconsistency": "1.0 (page 9 indexing instructions)",
+  "equipment_id": "SAN-LAB-2000",
+  "total_pages": 9,
+  "pages": [
+    {
+      "page": 1,
+      "title": "Couverture",
+      "elements": ["Titre SAN-LAB 2000", "Avertissement manuel fictif", "SAN-MAN-001 Revision 1.1 Octobre 2026"],
+      "images": ["data/processed/images/SAN-MAN-001_p01_image_01.png (decorative cover)"]
+    },
+    {
+      "page": 2,
+      "title": "1. Presentation et perimetre",
+      "elements": ["Table caracteristiques SAN-LAB 2000 (6 lignes)", "Regles prealables", "FIG-01"],
+      "images": ["data/processed/images/SAN-MAN-001_p02_image_01.png"]
+    },
+    {
+      "page": 3,
+      "title": "2. Reseau Fibre Channel et multipathing",
+      "elements": ["FIG-02", "Table termes FC (HBA, WWPN, Zoning, LUN masking, MPIO)", "DIAG-FC-01 (5 etapes)"],
+      "images": ["data/processed/images/SAN-MAN-001_p03_image_01.png"]
+    },
+    {
+      "page": 4,
+      "title": "3. Controleurs, disques et capacite",
+      "elements": ["FIG-03 (Controleur A/B, Enceinte SAS/NVMe, Disques B01-B06)", "Table symptomes (4 lignes)", "DISC-02", "Attention LED disque"],
+      "images": ["data/processed/images/SAN-MAN-001_p04_image_01.png"]
+    },
+    {
+      "page": 5,
+      "title": "4. Voyants, evenements et interpretation",
+      "elements": ["FIG-04 (Vert/Orange/Rouge)", "ALARM-TAB-01 (AL-01, AL-02, AL-03, AL-04, AL-00)", "Interpretation d'une photographie"],
+      "images": ["data/processed/images/SAN-MAN-001_p05_image_01.png"]
+    },
+    {
+      "page": 6,
+      "title": "5. Workflow de maintenance et securite",
+      "elements": ["FIG-05 (Alerte->Identifier->Consulter->Qualifier->Valider)", "PROC-SAN-01 (7 etapes)", "Arret et escalade", "Table autorisations MaintiDoc (4 lignes)"],
+      "images": ["data/processed/images/SAN-MAN-001_p06_image_01.png"]
+    },
+    {
+      "page": 7,
+      "title": "6. Historique fictif d'interventions & 7. Jeu de questions",
+      "elements": ["Historique INC-104, INC-117, INC-125, INC-130", "Exemple de ticket a preparer", "Jeu de questions Q01-Q12"],
+      "images": []
+    },
+    {
+      "page": 8,
+      "title": "Page blanche",
+      "elements": [],
+      "images": []
+    },
+    {
+      "page": 9,
+      "title": "8. Annexes - index des elements",
+      "elements": ["Table index des 10 elements", "Conseils d'indexation (revision=1.0)", "Limites du corpus"],
+      "images": []
+    }
+  ],
+  "absent_from_manual": [
+    "Niveau RAID exact ou erasure coding prescrit",
+    "Version exacte du micrologiciel / firmware",
+    "Adresses IP, ports TCP/UDP, identifiants ou mots de passe",
+    "References materielles constructeur reelles ou numeros de serie",
+    "Consommation electrique, dimensions physiques ou refroidissement",
+    "Configuration iSCSI, NFS ou SMB (seul Fibre Channel est traite)",
+    "Documentation sur les compresseurs (COMP-SCREW-002) ou pompes (PUMP-CENTRIF-001)"
+  ]
+}

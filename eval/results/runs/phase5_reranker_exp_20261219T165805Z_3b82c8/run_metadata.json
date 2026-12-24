@@ -1,0 +1,19 @@
+{
+  "run_id": "phase5_reranker_exp_20261219T165805Z_3b82c8",
+  "status": "completed",
+  "timestamp_utc": "2026-12-19T16:58:05.069173+00:00",
+  "dataset": "eval/gold_v2.jsonl",
+  "split": "val",
+  "filter_stats": {
+    "total_input": 115,
+    "evaluable_count": 21,
+    "skipped_unverified": 3,
+    "skipped_split": 89,
+    "skipped_no_ground_truth": 2
+  },
+  "experiments": [
+    "exp1_rrf_lexical_boost",
+    "exp2_fast_code_reranker",
+    "exp3_bge_top6_len256"
+  ]
+}

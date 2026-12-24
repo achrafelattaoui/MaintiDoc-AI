@@ -1,0 +1,29 @@
+{
+  "val_queries_count": 21,
+  "profiled_sample_count": 5,
+  "reranker_model": "BAAI/bge-reranker-v2-m3",
+  "reranker_max_length_param": 512,
+  "candidates_per_query": {
+    "min": 10,
+    "mean": 12.33,
+    "max": 14
+  },
+  "candidate_char_length": {
+    "min": 50,
+    "mean": 599.3,
+    "max": 1651
+  },
+  "pair_token_length": {
+    "min": 29,
+    "mean": 155.7,
+    "max": 343,
+    "truncated_at_512_count": 0,
+    "total_pairs_profiled": 61
+  },
+  "latency_breakdown_ms": {
+    "retrieval_mean_ms": 803.21,
+    "tokenization_mean_ms": 8.69,
+    "cross_encoder_inference_mean_ms": 49454.0,
+    "post_processing_mean_ms": 0.0539
+  }
+}

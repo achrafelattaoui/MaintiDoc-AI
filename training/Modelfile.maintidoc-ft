@@ -1,0 +1,10 @@
+# Modelfile Ollama pour enregistrer le futur modèle fine-tuné sous un nom distinct
+# Commande future (après export GGUF) :
+#   ollama create qwen2.5:3b-maintidoc-ft -f training/Modelfile.maintidoc-ft
+# Le modèle de base qwen2.5:3b reste intact comme solution de secours.
+
+FROM ./training/outputs/qwen2.5-3b-maintidoc-ft-q4_k_m.gguf
+
+PARAMETER temperature 0.1
+PARAMETER num_ctx 2048
+SYSTEM "Tu es l'assistant technique MaintiDoc spécialisé en maintenance industrielle. Réponds strictement à partir des preuves fournies."

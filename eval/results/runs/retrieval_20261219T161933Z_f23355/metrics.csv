@@ -1,0 +1,106 @@
+config,qid,split,question_type,modality,top1_match,recall@5,recall@10,precision@5,hit_rate@5,ndcg@5,mrr@10,is_empty,latency_ms,retrieved_top5,expected
+dense_only,Q004,val,multi_hop,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,7779.422,"[7, 4, 9, 5]","[4, 7]"
+dense_only,Q006,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,977.905,"[5, 4, 2]",[5]
+dense_only,Q011,val,technical_code,text,False,0.0,0.0,0.0,0.0,0.0,0.0,False,655.575,"[4, 7, 9, 6]",[5]
+dense_only,Q017,val,factual,text,False,1.0,1.0,0.2,1.0,0.4307,0.25,False,920.683,"[6, 7, 3, 2, 5]",[2]
+dense_only,Q021,val,factual,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,944.04,"[5, 9, 2, 4]","[5, 9]"
+dense_only,Q027,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,847.075,"[5, 7, 9, 4]",[5]
+dense_only,Q032,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,778.0,"[4, 3, 7, 2, 6]",[4]
+dense_only,Q035,val,technical_code,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,873.809,"[6, 9, 7, 2, 5]","[6, 9]"
+dense_only,Q042,val,maintenance_procedure,text,True,1.0,1.0,0.4,1.0,0.8772,1.0,False,847.816,"[6, 9, 5, 3, 7]","[3, 6]"
+dense_only,Q048,val,maintenance_procedure,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,954.913,"[6, 9, 7, 5, 4]",[6]
+dense_only,Q052,val,component,text,False,1.0,1.0,0.2,1.0,0.6309,0.5,False,822.374,"[9, 4, 7, 2]",[4]
+dense_only,Q059,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,898.932,"[6, 1, 4, 9]",[6]
+dense_only,Q065,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,850.158,"[9, 4, 7]",[9]
+dense_only,Q068,val,multi_hop,text,False,1.0,1.0,0.6,1.0,0.7123,0.5,False,1000.559,"[9, 7, 4, 6, 5]","[4, 5, 7]"
+dense_only,Q074,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1046.851,"[3, 9, 4, 7, 2]",[3]
+dense_only,Q079,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1043.583,"[6, 9, 7, 4]",[6]
+dense_only,Q083,val,ambiguous,text_image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,909.202,"[5, 4, 7]",[5]
+dense_only,Q089,val,ambiguous,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,851.669,"[4, 5, 9, 2, 7]",[4]
+dense_only,Q103,val,unanswerable,text,False,1.0,1.0,0.2,1.0,0.6309,0.5,False,889.026,"[7, 6, 3, 2]",[6]
+dense_only,Q108,val,maintenance_procedure,text,False,0.0,0.0,0.0,0.0,0.0,0.0,False,983.399,"[9, 6, 5, 4]",[3]
+dense_only,Q113,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1035.692,"[9, 5]",[9]
+lexical_only,Q004,val,multi_hop,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,122.738,"[7, 4, 9, 2, 5]","[4, 7]"
+lexical_only,Q006,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,92.124,"[5, 9, 3, 6, 1]",[5]
+lexical_only,Q011,val,technical_code,text,False,1.0,1.0,0.2,1.0,0.6309,0.5,False,101.526,"[4, 5, 7, 9, 6]",[5]
+lexical_only,Q017,val,factual,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,89.201,"[2, 3, 6, 5]",[2]
+lexical_only,Q021,val,factual,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,98.121,"[5, 9, 1, 2, 6]","[5, 9]"
+lexical_only,Q027,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,111.351,"[5, 9, 4, 6, 3]",[5]
+lexical_only,Q032,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,92.629,"[4, 2, 3, 6, 5]",[4]
+lexical_only,Q035,val,technical_code,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,86.542,"[9, 6, 1]","[6, 9]"
+lexical_only,Q042,val,maintenance_procedure,text,True,1.0,1.0,0.4,1.0,0.8503,1.0,False,84.788,"[3, 9, 5, 2, 6]","[3, 6]"
+lexical_only,Q048,val,maintenance_procedure,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,81.735,"[6, 9, 3, 5, 4]",[6]
+lexical_only,Q052,val,component,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,84.875,"[4, 9, 5, 2, 3]",[4]
+lexical_only,Q059,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,109.692,"[6, 9, 3, 2, 5]",[6]
+lexical_only,Q065,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,88.937,"[9, 5, 4, 2, 3]",[9]
+lexical_only,Q068,val,multi_hop,text,True,1.0,1.0,0.6,1.0,0.9675,1.0,False,115.12,"[5, 7, 6, 4, 9]","[4, 5, 7]"
+lexical_only,Q074,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,124.771,"[3, 9, 5, 7, 2]",[3]
+lexical_only,Q079,val,visual_diagram,image,False,1.0,1.0,0.2,1.0,0.6309,0.5,False,97.786,"[9, 6, 4, 5, 7]",[6]
+lexical_only,Q083,val,ambiguous,text_image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,90.358,"[5, 4, 9]",[5]
+lexical_only,Q089,val,ambiguous,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,100.826,"[4, 9, 2, 7, 5]",[4]
+lexical_only,Q103,val,unanswerable,text,False,1.0,1.0,0.2,1.0,0.5,0.3333,False,76.809,"[3, 2, 6, 7]",[6]
+lexical_only,Q108,val,maintenance_procedure,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,92.607,"[3, 5, 9, 2, 6]",[3]
+lexical_only,Q113,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,100.913,"[9, 2, 6]",[9]
+visual_only,Q004,val,multi_hop,text,False,0.5,0.5,0.2,1.0,0.3869,0.5,False,323.408,"[5, 4, 6, 2, 3]","[4, 7]"
+visual_only,Q006,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,231.757,"[5, 6, 4, 3, 2]",[5]
+visual_only,Q011,val,technical_code,text,False,1.0,1.0,0.2,1.0,0.6309,0.5,False,253.836,"[6, 5, 4, 2, 3]",[5]
+visual_only,Q017,val,factual,text,False,1.0,1.0,0.2,1.0,0.4307,0.25,False,251.616,"[5, 4, 6, 2, 3]",[2]
+visual_only,Q021,val,factual,text,True,0.5,0.5,0.2,1.0,0.6131,1.0,False,247.559,"[5, 4, 2, 6, 3]","[5, 9]"
+visual_only,Q027,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,244.669,"[5, 6, 2, 4, 3]",[5]
+visual_only,Q032,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,311.553,"[4, 6, 5, 2, 3]",[4]
+visual_only,Q035,val,technical_code,text,False,0.5,0.5,0.2,1.0,0.2641,0.25,False,351.286,"[4, 2, 5, 6, 3]","[6, 9]"
+visual_only,Q042,val,maintenance_procedure,text,False,1.0,1.0,0.4,1.0,0.5706,0.3333,False,290.119,"[5, 4, 6, 3, 2]","[3, 6]"
+visual_only,Q048,val,maintenance_procedure,text,False,1.0,1.0,0.2,1.0,0.4307,0.25,False,260.2,"[4, 2, 5, 6, 3]",[6]
+visual_only,Q052,val,component,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,354.612,"[4, 5, 6, 2, 3]",[4]
+visual_only,Q059,val,table_lookup,text,False,1.0,1.0,0.2,1.0,0.6309,0.5,False,353.912,"[5, 6, 4, 2, 3]",[6]
+visual_only,Q065,val,table_lookup,text,False,0.0,0.0,0.0,0.0,0.0,0.0,False,237.537,"[6, 5, 4, 2, 3]",[9]
+visual_only,Q068,val,multi_hop,text,True,0.6667,0.6667,0.4,1.0,0.7039,1.0,False,310.465,"[5, 6, 4, 2, 3]","[4, 5, 7]"
+visual_only,Q074,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,805.8,"[3, 2, 6, 4, 5]",[3]
+visual_only,Q079,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,517.287,"[6, 2, 4, 3, 5]",[6]
+visual_only,Q083,val,ambiguous,text_image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,472.506,"[5, 6, 4, 2, 3]",[5]
+visual_only,Q089,val,ambiguous,text,False,1.0,1.0,0.2,1.0,0.5,0.3333,False,222.195,"[5, 2, 4, 6, 3]",[4]
+visual_only,Q103,val,unanswerable,text,False,1.0,1.0,0.2,1.0,0.5,0.3333,False,224.38,"[2, 4, 6, 5, 3]",[6]
+visual_only,Q108,val,maintenance_procedure,text,False,1.0,1.0,0.2,1.0,0.3869,0.2,False,224.886,"[5, 6, 4, 2, 3]",[3]
+visual_only,Q113,val,table_lookup,text,False,0.0,0.0,0.0,0.0,0.0,0.0,False,217.527,"[6, 4, 5, 2, 3]",[9]
+hybrid,Q004,val,multi_hop,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,1172.087,"[4, 7, 9, 5, 2]","[4, 7]"
+hybrid,Q006,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1114.811,"[5, 4, 3, 6, 9]",[5]
+hybrid,Q011,val,technical_code,text,False,1.0,1.0,0.2,1.0,0.3869,0.2,False,898.318,"[4, 6, 7, 9, 5]",[5]
+hybrid,Q017,val,factual,text,False,1.0,1.0,0.2,1.0,0.5,0.3333,False,1079.847,"[6, 3, 2, 5, 7]",[2]
+hybrid,Q021,val,factual,text,True,1.0,1.0,0.4,1.0,0.9197,1.0,False,1185.648,"[5, 2, 9, 4, 6]","[5, 9]"
+hybrid,Q027,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1182.031,"[5, 4, 9, 6, 7]",[5]
+hybrid,Q032,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1166.478,"[4, 3, 2, 6, 5]",[4]
+hybrid,Q035,val,technical_code,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,1080.976,"[6, 9, 1, 2, 5]","[6, 9]"
+hybrid,Q042,val,maintenance_procedure,text,False,1.0,1.0,0.4,1.0,0.6934,0.5,False,1366.652,"[5, 6, 3, 9, 2]","[3, 6]"
+hybrid,Q048,val,maintenance_procedure,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1337.742,"[6, 5, 9, 4, 3]",[6]
+hybrid,Q052,val,component,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1253.946,"[4, 9, 5, 2, 7]",[4]
+hybrid,Q059,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1400.426,"[6, 4, 1, 5, 3]",[6]
+hybrid,Q065,val,table_lookup,text,False,1.0,1.0,0.2,1.0,0.6309,0.5,False,1305.158,"[4, 9, 5, 6, 2]",[9]
+hybrid,Q068,val,multi_hop,text,True,1.0,1.0,0.6,1.0,0.906,1.0,False,1392.626,"[5, 6, 4, 7, 9]","[4, 5, 7]"
+hybrid,Q074,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1455.155,"[3, 4, 2, 9, 7]",[3]
+hybrid,Q079,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1642.367,"[6, 4, 9, 7, 5]",[6]
+hybrid,Q083,val,ambiguous,text_image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1495.252,"[5, 4, 9, 6, 2]",[5]
+hybrid,Q089,val,ambiguous,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1337.037,"[4, 5, 2, 9, 7]",[4]
+hybrid,Q103,val,unanswerable,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1227.948,"[6, 3, 7, 2, 4]",[6]
+hybrid,Q108,val,maintenance_procedure,text,False,1.0,1.0,0.2,1.0,0.3869,0.2,False,1222.875,"[5, 6, 4, 9, 3]",[3]
+hybrid,Q113,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,1547.522,"[9, 5, 6, 2, 4]",[9]
+hybrid_reranked,Q004,val,multi_hop,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,70963.336,"[7, 4, 9, 5, 2]","[4, 7]"
+hybrid_reranked,Q006,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,60354.682,"[5, 9, 6, 3, 4]",[5]
+hybrid_reranked,Q011,val,technical_code,text,False,1.0,1.0,0.2,1.0,0.5,0.3333,False,54596.252,"[4, 7, 5, 9, 6]",[5]
+hybrid_reranked,Q017,val,factual,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,70087.105,"[2, 6, 5, 3, 7]",[2]
+hybrid_reranked,Q021,val,factual,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,56779.997,"[5, 9, 4, 2, 6]","[5, 9]"
+hybrid_reranked,Q027,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,81188.14,"[5, 9, 7, 6, 4]",[5]
+hybrid_reranked,Q032,val,alarm_diagnosis,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,92441.382,"[4, 6, 3, 2, 7]",[4]
+hybrid_reranked,Q035,val,technical_code,text,True,1.0,1.0,0.4,1.0,1.0,1.0,False,66763.475,"[6, 9, 2, 1, 5]","[6, 9]"
+hybrid_reranked,Q042,val,maintenance_procedure,text,True,1.0,1.0,0.4,1.0,0.8503,1.0,False,65522.755,"[3, 2, 9, 5, 6]","[3, 6]"
+hybrid_reranked,Q048,val,maintenance_procedure,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,56388.247,"[6, 9, 4, 3, 5]",[6]
+hybrid_reranked,Q052,val,component,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,75981.478,"[4, 9, 5, 2, 7]",[4]
+hybrid_reranked,Q059,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,73223.96,"[6, 2, 3, 4, 5]",[6]
+hybrid_reranked,Q065,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,67758.324,"[9, 4, 5, 2, 6]",[9]
+hybrid_reranked,Q068,val,multi_hop,text,True,1.0,1.0,0.6,1.0,1.0,1.0,False,55585.197,"[7, 4, 5, 6, 9]","[4, 5, 7]"
+hybrid_reranked,Q074,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,82932.453,"[3, 2, 7, 9, 4]",[3]
+hybrid_reranked,Q079,val,visual_diagram,image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,101837.19,"[6, 9, 4, 7, 5]",[6]
+hybrid_reranked,Q083,val,ambiguous,text_image,True,1.0,1.0,0.2,1.0,1.0,1.0,False,80735.77,"[5, 9, 4, 6, 2]",[5]
+hybrid_reranked,Q089,val,ambiguous,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,537935.272,"[4, 5, 7, 9, 2]",[4]
+hybrid_reranked,Q103,val,unanswerable,text,False,1.0,1.0,0.2,1.0,0.5,0.3333,False,100720.705,"[2, 3, 6, 7, 4]",[6]
+hybrid_reranked,Q108,val,maintenance_procedure,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,113822.598,"[3, 5, 9, 6, 4]",[3]
+hybrid_reranked,Q113,val,table_lookup,text,True,1.0,1.0,0.2,1.0,1.0,1.0,False,97088.368,"[9, 6, 2, 5, 4]",[9]

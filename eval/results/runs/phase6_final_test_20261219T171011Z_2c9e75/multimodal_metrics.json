@@ -1,0 +1,29 @@
+{
+  "by_modality": {
+    "text": {
+      "count": 16,
+      "mean_token_f1": 0.261,
+      "mean_faithfulness": 0.4307,
+      "mean_citation_precision": 0.25,
+      "behavior_match_rate": 0.6875,
+      "clip_top1_rate": null
+    },
+    "image": {
+      "count": 2,
+      "mean_token_f1": 0.0278,
+      "mean_faithfulness": 0.0,
+      "mean_citation_precision": 0.0,
+      "behavior_match_rate": 0.0,
+      "clip_top1_rate": 1.0
+    },
+    "text_image": {
+      "count": 1,
+      "mean_token_f1": 0.0,
+      "mean_faithfulness": 0.0,
+      "mean_citation_precision": 0.0,
+      "behavior_match_rate": 0.0,
+      "clip_top1_rate": 1.0
+    }
+  },
+  "statistical_notice": "Effectifs image (n=2) et text_image (n=1) insuffisants pour une inférence statistique significative."
+}

@@ -1,0 +1,79 @@
+{
+  "count": 19,
+  "answered_expected_count": 15,
+  "mean_exact_match": 0.0,
+  "mean_token_f1": 0.2358,
+  "mean_answer_relevance": 0.4477,
+  "mean_faithfulness": 0.3627,
+  "hallucination_rate": 0.1579,
+  "behavior_match_rate": 0.5789,
+  "confusion_matrix": {
+    "answered": {
+      "answered": 10,
+      "abstained": 2,
+      "needs_clarification": 3
+    },
+    "abstained": {
+      "answered": 3,
+      "abstained": 1,
+      "needs_clarification": 0
+    },
+    "needs_clarification": {
+      "answered": 0,
+      "abstained": 0,
+      "needs_clarification": 0
+    }
+  },
+  "abstention_accuracy": 0.25,
+  "false_answer_rate_unanswerable": 0.75,
+  "clarification_accuracy": null,
+  "unanswerable_count": 4,
+  "clarification_count": 0,
+  "needs_human_review_separate": [
+    {
+      "question_id": "Q090",
+      "annotation_status": "needs_human_review",
+      "question_type": "ambiguous",
+      "modality": "text",
+      "question": "Le volume est lent, faut-il escalader ?",
+      "expected_answer": "La question ne précise ni le volume ni les métriques (capacité, IOPS, latence, alerte active ou perte d'accès) ; il faut clarifier l'état et le code alarme.",
+      "generated_answer": "{\n  \"answer\": \"Le volume est en saturation/latence, ce qui correspond au code AL-04 qui indique une capacité de IOPS faible. Selon les instructions, pour un code AL-04 en Orange, il faut consulter les tendances et la politique de capacité. Aucune action préventive n'est imposée, mais une surveillance continue est recommandée. Il n'est pas nécessaire d",
+      "expected_behavior": "needs_clarification",
+      "observed_behavior": "answered",
+      "behavior_match": false,
+      "expected_pages": [
+        4,
+        6
+      ],
+      "retrieved_pages": [
+        4,
+        5,
+        6
+      ],
+      "cited_pages": [],
+      "citations": [],
+      "clip_top5_pages": [],
+      "visual_observations": [],
+      "uncertainties": [],
+      "llm_calls": 1,
+      "model_used": "qwen2.5:3b",
+      "exact_match": 0.0,
+      "token_f1": 0.2456,
+      "answer_relevance": 0.6,
+      "faithfulness_score": 0.625,
+      "hallucination_detected": false,
+      "ungrounded_codes": [],
+      "total_citations": 0,
+      "citation_validity_rate": 0.0,
+      "citation_precision": 0.0,
+      "citation_recall": 0.0,
+      "citation_support_rate": 0.0,
+      "has_citation": false,
+      "latency_total_ms": 55495.96,
+      "latency_retrieval_ms": 2976.5,
+      "latency_generation_ms": 52264.3,
+      "latency_vlm_ms": 0.0,
+      "is_cold_call": true
+    }
+  ]
+}

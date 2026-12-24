@@ -1,11 +1,29 @@
 """Application configuration module using pydantic-settings."""
 
+import secrets
+import warnings
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import computed_field
+from pydantic import SecretStr, computed_field
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+_EPHEMERAL_AUTH_SECRET: str | None = None
+
+
+def _get_ephemeral_auth_secret() -> str:
+    """Generate a per-process ephemeral secret for development/test only."""
+    global _EPHEMERAL_AUTH_SECRET
+    if _EPHEMERAL_AUTH_SECRET is None:
+        _EPHEMERAL_AUTH_SECRET = secrets.token_hex(32)
+        warnings.warn(
+            "AUTH_SECRET_KEY not configured; using ephemeral per-process secret (development only).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return _EPHEMERAL_AUTH_SECRET
 
 
 class Settings(BaseSettings):
@@ -20,10 +38,24 @@ class Settings(BaseSettings):
     # Environment
     ENVIRONMENT: Literal["development", "staging", "production"] = "development"
     DEBUG: bool = True
+    DEMO_MODE: bool = True
 
     # Application Server
     API_HOST: str = "127.0.0.1"
     API_PORT: int = 8000
+
+    # Security & Authentication Secrets (never logged, validated at startup)
+    AUTH_SECRET_KEY: SecretStr | None = None
+    MCP_APPROVAL_SECRET: SecretStr | None = None
+    SESSION_TTL_SECONDS: int = 3600
+    COOKIE_SECURE: bool | None = None
+    AUTH_USERS_JSON: str | None = None
+
+    # Audit & Governance
+    AUDIT_LOG_PATH: str = "logs/security_audit.jsonl"
+    AUDIT_RETENTION_DAYS: int = 90
+    USER_QUOTA_PER_MINUTE: int = 30
+    GPU_MAX_CONCURRENT_CALLS: int = 1
 
     # PostgreSQL with pgvector
     POSTGRES_HOST: str = "127.0.0.1"
@@ -58,11 +90,75 @@ class Settings(BaseSettings):
     AGENT_MAX_TOOL_CALLS: int = 3
     AGENT_MAX_REFORMULATIONS: int = 1
     AGENT_TOTAL_TIMEOUT_SECONDS: float = 120.0
+    AGENT_MAX_AUTO_SECONDS: float = 60.0
     AGENT_MAX_MCP_CALLS: int = 3
 
     # Retrieval options
     RERANK_ENABLED: bool = False
     MAX_IMAGE_DIM: int = 256
+
+    # Optional Observability (LangSmith for LLM traces, MLflow for ML experiments)
+    LANGSMITH_TRACING: bool = False
+    LANGSMITH_API_KEY: SecretStr | None = None
+    LANGSMITH_PROJECT: str = "maintidoc"
+    MLFLOW_TRACKING_URI: str | None = None
+    MLFLOW_EXPERIMENT_NAME: str = "maintidoc-eval"
+
+    # Optional Telegram Integration
+    TELEGRAM_BOT_TOKEN: SecretStr | None = None
+    TELEGRAM_WEBHOOK_SECRET: SecretStr | None = None
+    TELEGRAM_ALLOWED_USER_IDS: str = ""
+
+    # CORS (restrictive by default)
+    CORS_ALLOWED_ORIGINS: str = ""
+
+    # Optional Speech-to-Text (ASR)
+    ASR_MODEL_SIZE: str = "small"
+    ASR_MAX_AUDIO_BYTES: int = 10 * 1024 * 1024
+    ASR_MAX_AUDIO_SECONDS: float = 60.0
+
+    def validate_security_config(self) -> None:
+        """Validate secrets and security invariants at startup.
+
+        Raises ValueError if production/staging is misconfigured.
+        """
+        if self.ENVIRONMENT == "production":
+            if self.DEMO_MODE:
+                raise ValueError(
+                    "Configuration invalide : DEMO_MODE ne peut pas être activé en production."
+                )
+            if not self.AUTH_SECRET_KEY or len(self.AUTH_SECRET_KEY.get_secret_value().strip()) < 32:
+                raise ValueError(
+                    "Configuration invalide : AUTH_SECRET_KEY (>= 32 caractères) est obligatoire en production."
+                )
+            if not self.MCP_APPROVAL_SECRET or len(self.MCP_APPROVAL_SECRET.get_secret_value().strip()) < 32:
+                raise ValueError(
+                    "Configuration invalide : MCP_APPROVAL_SECRET (>= 32 caractères) est obligatoire en production."
+                )
+            if not self.AUTH_USERS_JSON or not self.AUTH_USERS_JSON.strip():
+                raise ValueError(
+                    "Configuration invalide : AUTH_USERS_JSON est obligatoire en production."
+                )
+            if self.POSTGRES_PASSWORD in ("", "maintidoc_password", "CHANGE_ME_PASSWORD"):
+                raise ValueError(
+                    "Configuration invalide : un mot de passe PostgreSQL fort est obligatoire en production."
+                )
+
+    def get_auth_secret(self) -> str:
+        """Return configured AUTH_SECRET_KEY or an ephemeral secret in development."""
+        if self.AUTH_SECRET_KEY and self.AUTH_SECRET_KEY.get_secret_value().strip():
+            return self.AUTH_SECRET_KEY.get_secret_value().strip()
+        if self.ENVIRONMENT in ("production", "staging"):
+            raise RuntimeError("AUTH_SECRET_KEY is required in production/staging.")
+        return _get_ephemeral_auth_secret()
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def is_cookie_secure(self) -> bool:
+        """Whether session cookies must carry the Secure flag."""
+        if self.COOKIE_SECURE is not None:
+            return self.COOKIE_SECURE
+        return self.ENVIRONMENT == "production"
 
     @computed_field  # type: ignore[prop-decorator]
     @property

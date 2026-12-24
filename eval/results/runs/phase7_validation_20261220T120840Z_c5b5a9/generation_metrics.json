@@ -1,0 +1,32 @@
+{
+  "count": 23,
+  "answered_expected_count": 18,
+  "mean_token_f1": 0.3231,
+  "mean_answer_relevance": 0.6574,
+  "mean_faithfulness": 0.6373,
+  "hallucination_rate": 0.0435,
+  "behavior_match_rate": 0.8696,
+  "timeouts": 0,
+  "confusion_matrix": {
+    "answered": {
+      "answered": 17,
+      "abstained": 1,
+      "needs_clarification": 0
+    },
+    "abstained": {
+      "answered": 1,
+      "abstained": 2,
+      "needs_clarification": 0
+    },
+    "needs_clarification": {
+      "answered": 1,
+      "abstained": 0,
+      "needs_clarification": 1
+    }
+  },
+  "abstention_accuracy": 0.6667,
+  "false_answer_rate_unanswerable": 0.3333,
+  "clarification_accuracy": 0.5,
+  "unanswerable_count": 3,
+  "clarification_count": 2
+}

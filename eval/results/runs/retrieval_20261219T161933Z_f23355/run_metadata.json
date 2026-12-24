@@ -1,0 +1,49 @@
+{
+  "run_id": "retrieval_20261219T161933Z_f23355",
+  "status": "completed",
+  "timestamp_utc": "2026-12-19T16:19:33.039304+00:00",
+  "dataset_path": "eval\\gold_v2.jsonl",
+  "allowed_splits": [
+    "val"
+  ],
+  "filter_stats": {
+    "total_input": 115,
+    "evaluable_count": 21,
+    "skipped_unverified": 3,
+    "skipped_split": 89,
+    "skipped_no_ground_truth": 2
+  },
+  "granularity": "page",
+  "configs": [
+    "dense_only",
+    "lexical_only",
+    "visual_only",
+    "hybrid",
+    "hybrid_reranked"
+  ],
+  "search_params": {
+    "top_dense": 8,
+    "top_lexical": 8,
+    "top_images": 6,
+    "top_pages": 10,
+    "rerank_top_n": 10
+  },
+  "rrf_params": {
+    "k": 60,
+    "weights": {
+      "dense": 1.0,
+      "lexical": 0.8,
+      "visual": 0.6
+    }
+  },
+  "models": {
+    "text_embedder": "BAAI/bge-m3",
+    "text_embedder_version": "5617a9f61b028005a4858fdac845db406aefb181",
+    "visual_embedder": "sentence-transformers/clip-ViT-B-32",
+    "visual_embedder_version": "327ab6726d33c0e22f920c83f2ff9e4bd38ca37f"
+  },
+  "reranker": {
+    "model_name": "BAAI/bge-reranker-v2-m3",
+    "model_version": "953dc6f6f85a1b2dbfca4c34a2796e7dde08d41e"
+  }
+}

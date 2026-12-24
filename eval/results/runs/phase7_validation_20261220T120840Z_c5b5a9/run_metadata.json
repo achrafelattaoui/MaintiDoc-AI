@@ -1,0 +1,15 @@
+{
+  "run_id": "phase7_validation_20261220T120840Z_c5b5a9",
+  "status": "completed",
+  "split": "val",
+  "postgres_port": "5433",
+  "timestamp_utc": "2026-12-20T12:24:51.535337+00:00",
+  "total_duration_seconds": 970.64,
+  "filter_stats": {
+    "total_input": 115,
+    "evaluable_count": 21,
+    "skipped_unverified": 3,
+    "skipped_split": 89,
+    "skipped_no_ground_truth": 2
+  }
+}

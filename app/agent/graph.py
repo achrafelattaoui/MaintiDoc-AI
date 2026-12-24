@@ -289,6 +289,7 @@ class MaintiDocAgent:
                         clarification_question=None,
                         proposed_action=draft,
                         created_ticket=None,
+                        thread_id=active_thread,
                         metadata=meta,
                     )
 
@@ -314,7 +315,7 @@ class MaintiDocAgent:
         resume_payload = {
             "approved": approved,
             "user_id": user_id,
-            "user_groups": user_groups or ["techniciens_stockage", "responsables"],
+            "user_groups": list(user_groups) if user_groups is not None else [],
         }
         result = self.app.invoke(Command(resume=resume_payload), config=config)
 

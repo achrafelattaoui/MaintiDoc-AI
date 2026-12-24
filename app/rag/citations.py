@@ -97,13 +97,14 @@ class LexicalOverlapEvaluator:
         common_tokens = claim_tokens & evidence_tokens
         overlap_ratio = len(common_tokens) / len(claim_tokens)
 
-        # Also detect technical acronyms/codes in claim (e.g. WWPN, MPIO, SAN-LAB)
+        # Detect technical acronyms/codes in claim (e.g. WWPN, MPIO, SAN-LAB, INC-104)
         acronyms = set(re.findall(r"\b[A-Z0-9-]{3,}\b", claim))
         if acronyms:
             evidence_upper = evidence_text.upper()
             found_acronyms = sum(1 for a in acronyms if a in evidence_upper)
-            if found_acronyms == len(acronyms):
-                overlap_ratio = max(overlap_ratio, 0.6)
+            # If at least one specific technical code/ticket cited is present in the evidence
+            if found_acronyms >= 1:
+                overlap_ratio = max(overlap_ratio, 0.4 * (found_acronyms / len(acronyms)) + 0.2)
 
         is_supported = overlap_ratio >= self.min_token_overlap
         reason = (

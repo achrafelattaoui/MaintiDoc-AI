@@ -1,0 +1,64 @@
+{
+  "dataset_path": "eval\\gold_v2.jsonl",
+  "split": "test",
+  "total_test_scenarios": 20,
+  "verified_test_count": 19,
+  "verified_test_ids": [
+    "Q005",
+    "Q008",
+    "Q010",
+    "Q018",
+    "Q023",
+    "Q028",
+    "Q037",
+    "Q044",
+    "Q053",
+    "Q060",
+    "Q069",
+    "Q075",
+    "Q080",
+    "Q084",
+    "Q096",
+    "Q100",
+    "Q104",
+    "Q110",
+    "Q114"
+  ],
+  "needs_human_review_count": 1,
+  "needs_human_review_ids": [
+    "Q090"
+  ],
+  "retrieval_page_evaluable_count": 17,
+  "retrieval_page_evaluable_ids": [
+    "Q005",
+    "Q008",
+    "Q010",
+    "Q018",
+    "Q023",
+    "Q028",
+    "Q037",
+    "Q044",
+    "Q053",
+    "Q060",
+    "Q069",
+    "Q075",
+    "Q080",
+    "Q084",
+    "Q104",
+    "Q110",
+    "Q114"
+  ],
+  "retrieval_chunk_evaluable_count": 0,
+  "multimodal_verified_ids": [
+    "Q075",
+    "Q080",
+    "Q084"
+  ],
+  "unanswerable_verified_ids": [
+    "Q010",
+    "Q096",
+    "Q100",
+    "Q104"
+  ],
+  "clarification_verified_ids": []
+}

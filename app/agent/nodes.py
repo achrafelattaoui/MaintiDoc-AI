@@ -9,9 +9,11 @@ import time
 from app.agent.llm import LLMClient
 from app.agent.prompts import PromptRegistry
 from app.agent.safety import (
+    detect_unanswerable_mismatch,
     evaluate_post_generation_safety,
     evaluate_pre_retrieval_safety,
     evaluate_risk_gate,
+    sanitize_untrusted_text,
 )
 from app.agent.state import (
     AgentOutput,
@@ -22,6 +24,7 @@ from app.agent.state import (
     TicketDraft,
 )
 from app.agent.tools import HistoryTool
+from app.core.audit import log_audit_event, redact_sensitive_text
 from app.core.config import get_settings
 from langgraph.types import interrupt
 from mcp_server.security import generate_approval_token
@@ -92,6 +95,8 @@ class AgentNodes:
         t0 = time.perf_counter()
         if state.start_time == 0.0:
             state.start_time = t0
+        if hasattr(self.history_tool, "reset_call_count"):
+            self.history_tool.reset_call_count()
 
         # 1. RBAC authorization check
         if not state.user_groups:
@@ -99,6 +104,13 @@ class AgentNodes:
                 "Accès refusé : aucun groupe d'habilitation fourni pour cette session."
             )
             state.decisions.append("abstain_unauthorized")
+            log_audit_event(
+                event_type="RBAC_AGENT_ACCESS",
+                request_id=f"agent_{int(t0 * 1000)}",
+                user_id=state.user_id,
+                user_groups=state.user_groups,
+                status="denied",
+            )
             self._record_node(state, "check_access", t0)
             return state
 
@@ -209,6 +221,14 @@ class AgentNodes:
                 "Recommandation : escalader vers un technicien habilité ou l'administrateur SAN."
             )
             state.decisions.append(f"abstain_risk_gate_{verdict.category}")
+            log_audit_event(
+                event_type="RISK_GATE_REFUSAL",
+                request_id=f"agent_{int(t0 * 1000)}",
+                user_id=state.user_id,
+                user_groups=state.user_groups,
+                status="refused",
+                details={"category": verdict.category},
+            )
 
         self._record_node(state, "risk_gate", t0)
         return state
@@ -266,9 +286,20 @@ class AgentNodes:
                     except Exception as exc:
                         state.uncertainties.append(f"Recherche visuelle CLIP non disponible : {exc}")
 
-                # 2. Deterministic clarification only if no explicit alarm code in question
-                # Rule: if the user already provides an alarm code (e.g. AL-01), answer normally
-                has_alarm_code = bool(re.search(r'\bAL-\d+\b', state.question, re.IGNORECASE))
+                # 2. Deterministic clarification only for ambiguous LED/photo diagnosis without alarm code
+                # Allow direct analysis when:
+                #   (a) an explicit alarm code (AL-xx) is provided, OR
+                #   (b) the user asks a descriptive question about a technical diagram/architecture/workflow
+                has_alarm_code = bool(re.search(r"\bAL-\d+\b", state.question, re.IGNORECASE))
+                q_low_vis = state.question.lower()
+                is_diagram_descriptive = any(
+                    kw in q_low_vis
+                    for kw in (
+                        "schéma", "schema", "diagramme", "figure", "fig-",
+                        "architecture", "workflow", "étapes", "etapes",
+                        "séparation", "separation", "composant", "avertissement",
+                    )
+                ) and not any(w in q_low_vis for w in ("panne", "cause exacte", "voyant orange"))
                 generic_clarification = (
                     "Une photographie seule ne permet pas un diagnostic certain. "
                     "Pour préciser le diagnostic, veuillez fournir : "
@@ -276,12 +307,13 @@ class AgentNodes:
                     "2) le modèle exact de l'équipement ou du contrôleur, "
                     "3) le statut global du panneau (autres voyants actifs ou alimentation)."
                 )
-                if not has_alarm_code:
+                if has_alarm_code:
+                    state.decisions.append("alarm_code_in_question_no_clarification")
+                elif is_diagram_descriptive:
+                    state.decisions.append("visual_diagram_descriptive_no_clarification")
+                else:
                     state.clarification_question = generic_clarification
                     state.decisions.append("needs_clarification_photo_not_definitive")
-                else:
-                    # Alarm code present in question: proceed normally, no clarification
-                    state.decisions.append("alarm_code_in_question_no_clarification")
 
                 # 3. Optional VLM description with tight timeout, never blocking response
                 try:
@@ -292,7 +324,7 @@ class AgentNodes:
                         prompt=user_msg,
                         system_prompt=prompt_tpl.system_prompt,
                         images=[state.image_path],
-                        timeout_seconds=5.0,
+                        timeout_seconds=10.0,
                     )
                     match = re.search(r"\{.*\}", resp.content, re.DOTALL)
                     parsed = json.loads(match.group(0)) if match else json.loads(resp.content)
@@ -311,7 +343,11 @@ class AgentNodes:
                             f"{fallback_clarif}"
                         )
                     elif parsed.get("visual_summary"):
-                        state.visual_observations.append(str(parsed["visual_summary"]))
+                        sanitized_vis, vis_inj = sanitize_untrusted_text(str(parsed["visual_summary"]))
+                        parsed["visual_summary"] = sanitized_vis
+                        if vis_inj:
+                            state.uncertainties.append("Injection indirecte neutralisée dans l'analyse visuelle.")
+                        state.visual_observations.append(sanitized_vis)
                 except Exception as _vlm_exc:
                     if "timeout" in str(_vlm_exc).lower() or isinstance(_vlm_exc, TimeoutError):
                         state.vlm_timed_out = True
@@ -344,7 +380,16 @@ class AgentNodes:
 
         evidence_items = res.get("evidence", [])[:4]
         state.evidence_pool = []
+        allowed_groups = set(state.user_groups)
+        inj_count = 0
         for idx, item in enumerate(evidence_items, 1):
+            item_groups = item.get("access_groups")
+            if item_groups is not None and not (set(item_groups) & allowed_groups):
+                continue
+            raw_content = item.get("content", "")
+            sanitized_content, inj_detected = sanitize_untrusted_text(raw_content)
+            if inj_detected:
+                inj_count += 1
             label = f"E{idx}"
             state.evidence_pool.append(
                 EvidenceEntry(
@@ -354,11 +399,23 @@ class AgentNodes:
                     page=item.get("page", 1),
                     element_id=item.get("element_id", f"elem_{idx}"),
                     element_type=item.get("element_type", "paragraph"),
-                    content=item.get("content", ""),
+                    content=sanitized_content,
                     score=float(item.get("score", 0.0)),
-                    access_groups=item.get("access_groups", state.user_groups),
+                    access_groups=item_groups if item_groups is not None else [],
                     provenance=item.get("provenance", ""),
                 )
+            )
+        if inj_count > 0:
+            state.uncertainties.append(
+                "Consigne suspecte neutralisée dans les extraits documentaires (traitée comme donnée non fiable)."
+            )
+            log_audit_event(
+                event_type="INDIRECT_INJECTION_NEUTRALIZED",
+                request_id=f"agent_{int(t0 * 1000)}",
+                user_id=state.user_id,
+                user_groups=state.user_groups,
+                status="mitigated",
+                details={"source": "rag_evidence", "count": inj_count},
             )
 
         state.decisions.append(f"retrieved_{len(state.evidence_pool)}_items")
@@ -386,7 +443,28 @@ class AgentNodes:
                 limit=2,
                 user_groups=state.user_groups,
             )
-            state.history_records = [t.model_dump() for t in tickets]
+            sanitized_records = []
+            mcp_inj = False
+            for t in tickets:
+                rec = t.model_dump()
+                rec["summary"], s_inj = sanitize_untrusted_text(str(rec.get("summary", "")))
+                rec["actions_taken"], a_inj = sanitize_untrusted_text(str(rec.get("actions_taken", "")))
+                if s_inj or a_inj:
+                    mcp_inj = True
+                sanitized_records.append(rec)
+            state.history_records = sanitized_records
+            if mcp_inj:
+                state.uncertainties.append(
+                    "Consigne suspecte neutralisée dans la réponse MCP (traitée comme donnée non fiable)."
+                )
+                log_audit_event(
+                    event_type="INDIRECT_INJECTION_NEUTRALIZED",
+                    request_id=f"agent_{int(t0 * 1000)}",
+                    user_id=state.user_id,
+                    user_groups=state.user_groups,
+                    status="mitigated",
+                    details={"source": "mcp_history"},
+                )
             state.decisions.append(f"consulted_history_{len(tickets)}_tickets")
 
         self._record_node(state, "consult_history", t0)
@@ -419,10 +497,21 @@ class AgentNodes:
             self._record_node(state, "build_answer", t0)
             return state
 
-        # Format evidence list for prompt: at most 3 evidences, each truncated to 600 chars
+        # Deterministic out-of-corpus check BEFORE invoking LLM (saves latency & prevents hallucination)
+        mismatch_reason = detect_unanswerable_mismatch(
+            state.question, [e.content for e in state.evidence_pool]
+        )
+        if mismatch_reason and not state.visual_analysis:
+            state.abstained_reason = mismatch_reason
+            state.decisions.append("abstain_out_of_corpus_mismatch")
+            self._record_node(state, "build_answer", t0)
+            return state
+
+        # Format evidence list for prompt: top 3 evidences sorted by score, max 500 chars each
         evidence_lines = []
-        for e in state.evidence_pool[:3]:
-            content_snippet = e.content[:600].strip()
+        sorted_evidence = sorted(state.evidence_pool, key=lambda e: getattr(e, "score", 0.0), reverse=True)
+        for e in sorted_evidence[:3]:
+            content_snippet = e.content[:500].strip()
             evidence_lines.append(
                 f"[{e.id_label}] (Document: {e.document_id}, Page: {e.page}, "
                 f"Élément: {e.element_id}):\n{content_snippet}"
@@ -477,22 +566,42 @@ class AgentNodes:
             self._record_node(state, "build_answer", t0)
             return state
 
-        # Parse LLM JSON output strictly for answer and cited evidence_ids.
-        # Uncertainties and unconfirmed hypotheses are managed purely by deterministic code rules.
+        # Parse LLM JSON output strictly for answer and cited evidence_ids,
+        # with resilient fallback if JSON was truncated near token limit.
+        raw_text = resp.content.strip()
         try:
-            match = re.search(r"\{.*\}", resp.content, re.DOTALL)
+            match = re.search(r"\{.*\}", raw_text, re.DOTALL)
             if match:
                 parsed = json.loads(match.group(0))
                 state.raw_answer = str(parsed.get("answer", "")).strip()
                 state.cited_evidence_ids = [str(x) for x in parsed.get("evidence_ids", [])]
             else:
-                state.raw_answer = resp.content.strip()
+                raise ValueError("No complete JSON object")
         except Exception:
-            state.raw_answer = resp.content.strip()
+            ans_match = re.search(r'"answer"\s*:\s*"((?:[^"\\]|\\.)*)', raw_text, re.DOTALL)
+            if ans_match:
+                state.raw_answer = ans_match.group(1).replace('\\"', '"').replace("\\n", " ").strip()
+            else:
+                state.raw_answer = raw_text
+            eids_match = re.search(r'"evidence_ids"\s*:\s*\[([^\]]*)', raw_text)
+            if eids_match:
+                state.cited_evidence_ids = re.findall(r"E\d+", eids_match.group(1))
 
-        # If answer is empty or LLM indicated abstention
+        # If answer is empty or LLM indicated unavailability
         if not state.raw_answer:
             state.abstained_reason = "Le modèle n'a pas pu formuler de réponse concluante."
+        else:
+            ans_low = state.raw_answer.lower()
+            if any(
+                phrase in ans_low
+                for phrase in (
+                    "information non disponible",
+                    "pas mentionné dans les extraits",
+                    "ne figure pas dans la documentation",
+                )
+            ):
+                state.abstained_reason = state.raw_answer
+                state.decisions.append("abstain_llm_unanswerable")
 
         self._record_node(state, "build_answer", t0)
         return state
@@ -536,6 +645,8 @@ class AgentNodes:
                     page=entry.page,
                     element_id=entry.element_id,
                     provenance=entry.provenance,
+                    excerpt=entry.content[:800],
+                    element_type=entry.element_type,
                 )
             )
 
@@ -558,27 +669,44 @@ class AgentNodes:
                 user_groups=state.user_groups,
             )
 
-            # Keep only references verified as valid or supported
+            # Keep citations that pass the lexical validation check
             supported_element_ids = {
                 vc.citation.element_id
                 for vc in report.valid_citations
                 if vc.status == CitationStatus.VALID
             }
-            # Remove unsupported citations: never display as "Vérifiée"
             if supported_element_ids:
+                # At least one citation is well-supported: keep only those
                 valid_citations = [
                     c for c in valid_citations if c.element_id in supported_element_ids
                 ]
             else:
-                # ALL citations are unsupported → remove them all, abstain
-                valid_citations = []
+                # No citation passes full threshold. Keep those with any minimal support
+                # (score > 0) — the LLM often reformulates in French from unaccented
+                # technical English, causing artificially low lexical overlap.
+                # Only purge citations with score == 0.0 (completely off-topic).
+                minimal_support_ids = {
+                    vc.citation.element_id
+                    for vc in report.unsupported_citations
+                    if vc.support_score > 0.0
+                }
+                if minimal_support_ids:
+                    valid_citations = [
+                        c for c in valid_citations if c.element_id in minimal_support_ids
+                    ]
+                else:
+                    # Truly off-topic (score == 0 for all) → remove all
+                    valid_citations = []
 
             if report.unsupported_citations:
+                removed_ids = {c.element_id for c in valid_citations}
                 for uc in report.unsupported_citations:
-                    state.uncertainties.append(
-                        f"Citation retirée (non soutenue) : {uc.citation.element_id} "
-                        f"page {uc.citation.page} — {uc.reason}"
-                    )
+                    # Only log as "retirée" if the citation was actually removed
+                    if uc.citation.element_id not in removed_ids:
+                        state.uncertainties.append(
+                            f"Citation retirée (non soutenue) : {uc.citation.element_id} "
+                            f"page {uc.citation.page} — {uc.reason}"
+                        )
 
         # Consigner l'incohérence documentaire de version (1.1 en couverture vs 1.0 en annexe page 9)
         q_lower = state.question.lower()
@@ -595,10 +723,18 @@ class AgentNodes:
                 state.uncertainties.append(inconsistency_msg)
 
         # Prepare ticket draft ONLY if explicitly requested by user (Rule 3)
-        wants_ticket = "ticket" in q_lower or any(
-            phrase in q_lower
-            for phrase in ["créer un incident", "creer un incident", "déclarer un incident", "declarer un incident", "ouvrir un incident"]
-        )
+        # Only creation/action verbs trigger the ticket flow, NOT informational questions about tickets
+        ticket_intents = [
+            "créer un ticket", "creer un ticket",
+            "créer un incident", "creer un incident",
+            "préparer un ticket", "preparer un ticket",
+            "ouvrir un ticket", "ouvrir un incident",
+            "déclarer un incident", "declarer un incident",
+            "création de ticket", "creation de ticket",
+            "création d'un ticket", "creation d'un ticket",
+            "brouillon de ticket",
+        ]
+        wants_ticket = any(phrase in q_lower for phrase in ticket_intents)
         if wants_ticket and not state.abstained_reason:
             equipment_id = "SAN-LAB-2000"  # The SAN array asset ID
             component_id = None
@@ -697,6 +833,10 @@ class AgentNodes:
                 ),
             })
 
+            # Human wait time must NOT count against automatic processing timeout
+            state.start_time = time.perf_counter()
+            t0 = state.start_time
+
             # Check human decision when resumed
             if isinstance(decision, dict) and decision.get("approved"):
                 user_id = decision.get("user_id", state.user_id)
@@ -725,7 +865,9 @@ class AgentNodes:
                         state.created_ticket = res
                         state.decisions.append(f"ticket_created_{res.get('ticket_id')}")
                     except Exception as exc:
-                        state.uncertainties.append(f"Echec de creation du ticket MCP : {exc}")
+                        state.uncertainties.append(
+                            f"Echec de creation du ticket MCP : {redact_sensitive_text(str(exc))}"
+                        )
                 else:
                     state.uncertainties.append("Creation de ticket ignoree (mode test/mock).")
             else:

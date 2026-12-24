@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import io
+import threading
 import time
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
@@ -15,6 +16,7 @@ from pydantic import BaseModel, Field
 from app.core.config import get_settings
 
 _PHYSICAL_CORES = psutil.cpu_count(logical=False) or 4
+_GPU_SEMAPHORE = threading.BoundedSemaphore(max(1, get_settings().GPU_MAX_CONCURRENT_CALLS))
 
 
 class LLMResponse(BaseModel):
@@ -200,7 +202,7 @@ class OllamaClient:
             "keep_alive": "60m",
             "options": {
                 "temperature": 0.1,
-                "num_predict": 90,
+                "num_predict": 180,
                 "num_ctx": 4096 if images else 2048,
                 "num_thread": _PHYSICAL_CORES,
             },
@@ -225,11 +227,12 @@ class OllamaClient:
 
         start_t = time.perf_counter()
         try:
-            with httpx.Client(timeout=timeout) as client:
-                resp = client.post(url, json=payload)
-                resp.raise_for_status()
-                data = resp.json()
-                content = str(data.get("response", "")).strip()
+            with _GPU_SEMAPHORE:
+                with httpx.Client(timeout=timeout) as client:
+                    resp = client.post(url, json=payload)
+                    resp.raise_for_status()
+                    data = resp.json()
+                    content = str(data.get("response", "")).strip()
         except httpx.TimeoutException as exc:
             raise TimeoutError(
                 f"Ollama call timed out after {timeout:.1f}s for model '{self._model_name}'"

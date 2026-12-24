@@ -20,11 +20,10 @@ Enforces strict rules:
 from __future__ import annotations
 
 import argparse
-import csv
 import json
-import math
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -32,49 +31,25 @@ from app.rag.embeddings import get_text_embedder, get_visual_embedder
 from app.rag.reranker import BgeReranker, RerankerProtocol
 from app.rag.search import HybridRrfSearcher
 from app.rag.store import PgVectorStore
+from eval.metrics import (
+    aggregate_metrics,
+    compute_mrr_at_k,
+    compute_ndcg_at_k,
+    compute_recall_at_k,
+    evaluate_single_query_metrics,
+    export_run_artifacts,
+    filter_evaluable_scenarios,
+    generate_run_id,
+)
 from scripts.compare_with_legacy import LegacyRetriever
 
-# ---------------------------------------------------------------------------
-# Metric computation functions (pure, analytical)
-# ---------------------------------------------------------------------------
-
-
-def compute_recall_at_k(retrieved: list[Any], expected: set[Any], k: int = 5) -> float:
-    """Compute Recall@K = |retrieved[:k] & expected| / |expected|."""
-    if not expected:
-        return 0.0
-    top_k = set(retrieved[:k])
-    hits = len(top_k & expected)
-    return hits / len(expected)
-
-
-def compute_mrr_at_k(retrieved: list[Any], expected: set[Any], k: int = 10) -> float:
-    """Compute MRR@K = 1 / first_relevant_rank (or 0.0 if not in top K)."""
-    if not expected:
-        return 0.0
-    for rank, item in enumerate(retrieved[:k], 1):
-        if item in expected:
-            return 1.0 / rank
-    return 0.0
-
-
-def compute_ndcg_at_k(retrieved: list[Any], expected: set[Any], k: int = 5) -> float:
-    """Compute normalized Discounted Cumulative Gain (nDCG@K) with binary relevance."""
-    if not expected:
-        return 0.0
-
-    dcg = 0.0
-    for idx, item in enumerate(retrieved[:k]):
-        if item in expected:
-            dcg += 1.0 / math.log2(idx + 2)
-
-    # Ideal DCG: all possible relevant items ranked first
-    ideal_hits = min(k, len(expected))
-    idcg = sum(1.0 / math.log2(idx + 2) for idx in range(ideal_hits))
-
-    if idcg <= 0.0:
-        return 0.0
-    return dcg / idcg
+__all__ = [
+    "compute_mrr_at_k",
+    "compute_ndcg_at_k",
+    "compute_recall_at_k",
+    "load_and_validate_gold",
+    "run_evaluation",
+]
 
 
 # ---------------------------------------------------------------------------
@@ -108,12 +83,13 @@ def load_and_validate_gold(gold_path: Path) -> list[dict[str, Any]]:
     if not records:
         raise ValueError(f"Gold reference file is empty: {gold_path}")
 
-    # Check for empty expected_pages annotations
+    # Check for empty expected_pages / relevant_pages annotations
     missing: list[str] = []
     for rec in records:
-        qid = rec.get("qid", "UNKNOWN")
-        pages = rec.get("expected_pages") or []
-        if len(pages) == 0:
+        qid = rec.get("question_id") or rec.get("qid", "UNKNOWN")
+        pages = rec.get("relevant_pages") if "relevant_pages" in rec else rec.get("expected_pages", [])
+        behavior = rec.get("expected_behavior", "answered")
+        if behavior == "answered" and len(pages or []) == 0:
             missing.append(qid)
 
     if missing:
@@ -135,15 +111,17 @@ def load_and_validate_gold(gold_path: Path) -> list[dict[str, Any]]:
 
 def evaluate_query(
     searcher: HybridRrfSearcher,
-    legacy: LegacyRetriever,
+    legacy: LegacyRetriever | None,
     config_name: str,
     query: str,
     visual_query: str,
     user_groups: list[str],
     eval_granularity: str = "page",
+    image_path: str | None = None,
 ) -> list[Any]:
     """Execute retrieval for a single query under a given configuration."""
     if config_name == "legacy":
+        assert legacy is not None
         text_emb = searcher.text_embedder
         vis_emb = searcher.visual_embedder
         q_vec = text_emb.embed_text(query)
@@ -171,11 +149,34 @@ def evaluate_query(
             top_dense=10,
             top_pages=10,
         )
+    elif config_name == "lexical_only":
+        res = searcher.search(
+            text_query=query,
+            user_groups=user_groups,
+            visual_query=None,
+            search_mode="lexical_only",
+            top_lexical=10,
+            top_pages=10,
+        )
+    elif config_name == "visual_only":
+        if image_path and Path(image_path).is_file():
+            v_vec = searcher.visual_embedder.embed_image(image_path)
+        else:
+            v_query = visual_query or query
+            v_vec = searcher.visual_embedder.embed_query(v_query)
+        vis_hits = searcher.store.search_image_items(
+            query_vector=v_vec,
+            user_groups=user_groups,
+            top_k=10,
+        )
+        if eval_granularity == "page":
+            return list(dict.fromkeys(h["page"] for h in vis_hits))
+        return [h["element_id"] for h in vis_hits]
     elif config_name == "hybrid":
         res = searcher.search(
             text_query=query,
             user_groups=user_groups,
-            visual_query=visual_query,
+            visual_query=visual_query or query,
             search_mode="hybrid",
             top_dense=8,
             top_lexical=8,
@@ -186,7 +187,7 @@ def evaluate_query(
         res = searcher.search(
             text_query=query,
             user_groups=user_groups,
-            visual_query=visual_query,
+            visual_query=visual_query or query,
             search_mode="hybrid",
             top_dense=8,
             top_lexical=8,
@@ -210,9 +211,18 @@ def run_evaluation(
     user_groups: list[str],
     use_mock_reranker: bool = False,
     granularity: str = "page",
+    configs: list[str] | None = None,
+    allowed_splits: set[str] | None = None,
 ) -> dict[str, Any]:
-    """Execute evaluation benchmark across the 4 retrieval configurations."""
-    gold_records = load_and_validate_gold(gold_path)
+    """Execute evaluation benchmark across configured retrieval strategies."""
+    raw_records = load_and_validate_gold(gold_path)
+    metric_granularity = "chunk" if granularity in ("chunk", "element") else "page"
+    gold_records, filter_stats = filter_evaluable_scenarios(
+        raw_records,
+        granularity=metric_granularity,
+        allowed_splits=allowed_splits,
+        exclude_unverified=True,
+    )
     total_queries = len(gold_records)
 
     store = PgVectorStore()
@@ -245,33 +255,35 @@ def run_evaluation(
         text_embedder=text_emb,
         visual_embedder=vis_emb,
         reranker=reranker,
+        allow_reranker_override=True,
     )
 
-    legacy = LegacyRetriever(legacy_dir=legacy_dir)
-
-    configs = ["dense_only", "hybrid", "hybrid_reranked", "legacy"]
-    summary_results: dict[str, dict[str, float]] = {}
+    configs = configs or ["dense_only", "hybrid", "hybrid_reranked", "legacy"]
+    legacy = LegacyRetriever(legacy_dir=legacy_dir) if "legacy" in configs else None
+    summary_results: dict[str, dict[str, Any]] = {}
+    aggregations_by_config: dict[str, dict[str, Any]] = {}
     detailed_rows: list[dict[str, Any]] = []
 
     for cfg in configs:
         active_searcher = searcher_reranked if cfg == "hybrid_reranked" else searcher_base
 
-        recalls_5 = []
-        ndcgs_5 = []
-        mrrs_10 = []
+        query_rows_for_cfg: list[dict[str, Any]] = []
         top1_matches = 0
         t_start_cfg = time.perf_counter()
 
         for rec in gold_records:
-            qid = rec["qid"]
+            qid = rec.get("question_id") or rec.get("qid", "UNKNOWN")
             query = rec["question"]
             visual_query = rec.get("visual_query", "")
 
-            if granularity == "page":
-                expected = set(rec.get("expected_pages", []))
+            if metric_granularity == "page":
+                expected = set(
+                    rec.get("relevant_pages") if "relevant_pages" in rec else rec.get("expected_pages", [])
+                )
             else:
-                expected = set(rec.get("expected_elements", []))
+                expected = set(rec.get("relevant_chunk_ids") or rec.get("expected_elements", []))
 
+            t_q0 = time.perf_counter()
             retrieved = evaluate_query(
                 searcher=active_searcher,
                 legacy=legacy,
@@ -280,78 +292,89 @@ def run_evaluation(
                 visual_query=visual_query,
                 user_groups=user_groups,
                 eval_granularity=granularity,
+                image_path=rec.get("image_path"),
             )
+            latency_ms = (time.perf_counter() - t_q0) * 1000.0
 
-            r5 = compute_recall_at_k(retrieved, expected, k=5)
-            n5 = compute_ndcg_at_k(retrieved, expected, k=5)
-            m10 = compute_mrr_at_k(retrieved, expected, k=10)
-
-            recalls_5.append(r5)
-            ndcgs_5.append(n5)
-            mrrs_10.append(m10)
+            q_metrics = evaluate_single_query_metrics(
+                retrieved=retrieved,
+                expected=expected,
+                latency_ms=latency_ms,
+            )
 
             is_top1 = bool(retrieved and retrieved[0] in expected)
             if is_top1:
                 top1_matches += 1
 
-            detailed_rows.append(
-                {
-                    "config": cfg,
-                    "qid": qid,
-                    "top1_match": is_top1,
-                    "recall@5": round(r5, 4),
-                    "ndcg@5": round(n5, 4),
-                    "mrr@10": round(m10, 4),
-                    "retrieved_top5": str(retrieved[:5]),
-                    "expected": str(sorted(expected)),
-                }
-            )
+            row = {
+                "config": cfg,
+                "qid": qid,
+                "split": rec.get("split", "default"),
+                "question_type": rec.get("question_type", "unknown"),
+                "modality": rec.get("modality", "text"),
+                "top1_match": is_top1,
+                **q_metrics,
+                "retrieved_top5": str(retrieved[:5]),
+                "expected": str(sorted(expected)),
+            }
+            detailed_rows.append(row)
+            query_rows_for_cfg.append(row)
 
         duration_cfg = time.perf_counter() - t_start_cfg
-
-        mean_r5 = sum(recalls_5) / total_queries if total_queries else 0.0
-        mean_n5 = sum(ndcgs_5) / total_queries if total_queries else 0.0
-        mean_m10 = sum(mrrs_10) / total_queries if total_queries else 0.0
+        agg = aggregate_metrics(query_rows_for_cfg)
+        aggregations_by_config[cfg] = agg
+        g = agg["global"]
 
         summary_results[cfg] = {
+            "Count": g["count"],
             "Top-1": float(top1_matches),
             "Top-1_rate": round(top1_matches / total_queries, 4) if total_queries else 0.0,
-            "Recall@5": round(mean_r5, 4),
-            "nDCG@5": round(mean_n5, 4),
-            "MRR@10": round(mean_m10, 4),
+            "Recall@5": g["recall@5"],
+            "Recall@10": g["recall@10"],
+            "Precision@5": g["precision@5"],
+            "HitRate@5": g["hit_rate@5"],
+            "nDCG@5": g["ndcg@5"],
+            "MRR@10": g["mrr@10"],
+            "EmptyRate": g["empty_rate"],
+            "LatencyMean_ms": g["mean_ms"],
+            "LatencyP95_ms": g["p95_ms"],
             "Duration_s": round(duration_cfg, 2),
         }
 
-    # Export outputs
-    output_dir.mkdir(parents=True, exist_ok=True)
-    csv_path = output_dir / "retrieval_benchmark.csv"
-    json_path = output_dir / "retrieval_benchmark.json"
-
-    with open(csv_path, "w", newline="", encoding="utf-8") as f:
-        writer = csv.DictWriter(
-            f,
-            fieldnames=[
-                "config",
-                "qid",
-                "top1_match",
-                "recall@5",
-                "ndcg@5",
-                "mrr@10",
-                "retrieved_top5",
-                "expected",
-            ],
-        )
-        writer.writeheader()
-        writer.writerows(detailed_rows)
-
+    # Export immutable run directory under eval/results/runs/<run_id>/
+    run_id = generate_run_id("retrieval")
+    run_metadata = {
+        "run_id": run_id,
+        "status": "completed",
+        "timestamp_utc": datetime.now(timezone.utc).isoformat(),
+        "dataset_path": str(gold_path),
+        "allowed_splits": sorted(allowed_splits) if allowed_splits else ["all"],
+        "filter_stats": filter_stats,
+        "granularity": metric_granularity,
+        "configs": configs,
+        "search_params": {
+            "top_dense": 8,
+            "top_lexical": 8,
+            "top_images": 6,
+            "top_pages": 10,
+            "rerank_top_n": 10,
+        },
+        "rrf_params": {"k": 60, "weights": {"dense": 1.0, "lexical": 0.8, "visual": 0.6}},
+        "models": {
+            "text_embedder": text_emb.model_name,
+            "text_embedder_version": text_emb.model_version,
+            "visual_embedder": vis_emb.model_name,
+            "visual_embedder_version": vis_emb.model_version,
+        },
+        "reranker": reranker_meta,
+    }
     report_payload = {
         "metadata": {
+            **run_metadata,
             "total_queries": total_queries,
             "corpus_documents": 1,
             "corpus_chunks": 18,
             "corpus_images": 5,
-            "granularity": granularity,
-            "reranker": reranker_meta,
             "notice": (
                 "Corpus restreint (1 manuel SAN, 18 chunks textes, 5 figures techniques). "
                 "Les métriques sont indicatives et destinées à comparer "
@@ -359,11 +382,22 @@ def run_evaluation(
             ),
         },
         "summary": summary_results,
+        "aggregations": aggregations_by_config,
         "details": detailed_rows,
     }
 
-    with open(json_path, "w", encoding="utf-8") as f:
-        json.dump(report_payload, f, indent=2, ensure_ascii=False)
+    run_dir = export_run_artifacts(
+        runs_root=output_dir / "runs",
+        run_id=run_id,
+        metadata=run_metadata,
+        summary_payload=report_payload,
+        detailed_rows=detailed_rows,
+    )
+
+    # Also keep latest pointer files in output_dir for compatibility
+    output_dir.mkdir(parents=True, exist_ok=True)
+    csv_path = run_dir / "metrics.csv"
+    json_path = run_dir / "metrics.json"
 
     # Optional MLflow logging
     try:
@@ -468,13 +502,25 @@ def main() -> None:
     )
     parser.add_argument(
         "--granularity",
-        choices=["page", "element"],
+        choices=["page", "element", "chunk"],
         default="page",
         help="Evaluation entity granularity",
+    )
+    parser.add_argument(
+        "--configs",
+        default="dense_only,hybrid,hybrid_reranked,legacy",
+        help="Comma-separated retrieval configs to evaluate",
+    )
+    parser.add_argument(
+        "--splits",
+        default="",
+        help="Optional comma-separated dataset splits (e.g. val or train,val)",
     )
 
     args = parser.parse_args()
     user_groups = [g.strip() for g in args.groups.split(",") if g.strip()]
+    cfg_list = [c.strip() for c in args.configs.split(",") if c.strip()]
+    split_set = {s.strip() for s in args.splits.split(",") if s.strip()} or None
 
     try:
         run_evaluation(
@@ -484,6 +530,8 @@ def main() -> None:
             user_groups=user_groups,
             use_mock_reranker=args.mock_reranker,
             granularity=args.granularity,
+            configs=cfg_list,
+            allowed_splits=split_set,
         )
     except ValueError as exc:
         print(f"\n[REFUS D'ÉVALUATION] {exc}", file=sys.stderr)

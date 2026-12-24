@@ -1,0 +1,22 @@
+{
+  "by_modality": {
+    "text": {
+      "count": 20,
+      "mean_token_f1": 0.2889,
+      "behavior_match_rate": 0.85,
+      "clip_top1_rate": null
+    },
+    "image": {
+      "count": 2,
+      "mean_token_f1": 0.3293,
+      "behavior_match_rate": 1.0,
+      "clip_top1_rate": 1.0
+    },
+    "text_image": {
+      "count": 1,
+      "mean_token_f1": 0.3182,
+      "behavior_match_rate": 1.0,
+      "clip_top1_rate": 1.0
+    }
+  }
+}

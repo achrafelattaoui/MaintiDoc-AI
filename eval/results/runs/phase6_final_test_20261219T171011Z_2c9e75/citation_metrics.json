@@ -1,0 +1,8 @@
+{
+  "count_with_expected_pages": 17,
+  "citation_coverage": 0.3333,
+  "mean_validity_rate": 0.3333,
+  "mean_precision": 0.2,
+  "mean_recall": 0.2,
+  "mean_support_rate": 0.1837
+}

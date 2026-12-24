@@ -84,6 +84,7 @@ class HybridRrfSearcher:
         text_embedder: TextEmbedderProtocol | None = None,
         visual_embedder: VisualEmbedderProtocol | None = None,
         reranker: RerankerProtocol | None = None,
+        allow_reranker_override: bool = False,
     ) -> None:
         from app.core.config import get_settings
 
@@ -91,8 +92,8 @@ class HybridRrfSearcher:
         self.text_embedder = text_embedder or get_text_embedder()
         self.visual_embedder = visual_embedder or get_visual_embedder()
         settings = get_settings()
-        # Reranker is disabled by default (RERANK_ENABLED=false)
-        if reranker is not None and settings.RERANK_ENABLED:
+        # Reranker is disabled by default (RERANK_ENABLED=false), unless explicitly overridden by benchmark
+        if reranker is not None and (settings.RERANK_ENABLED or allow_reranker_override):
             self.reranker = reranker
         elif reranker is not None and not settings.RERANK_ENABLED:
             self.reranker = None
@@ -208,6 +209,14 @@ class HybridRrfSearcher:
             visual_hits=visual_hits,
         )
 
+        # Defense-in-depth RBAC filter before reranking or returning to agent
+        allowed_groups = set(user_groups)
+        evidence = [
+            ev
+            for ev in evidence
+            if not ev.get("access_groups") or (set(ev["access_groups"]) & allowed_groups)
+        ]
+
         # 6. Apply cross-encoder reranker if configured
         reranker_info = None
         if self.reranker is not None and evidence:
@@ -267,10 +276,15 @@ class HybridRrfSearcher:
         evidence: list[dict[str, Any]] = []
         used_chars = 0
 
-        # Collect text and table chunks for the target pages
+        # Collect text and table chunks for the target pages, sorted by score within each page
         for p in target_pages:
-            for hit in text_hits:
-                if hit["page"] == p and used_chars < max_chars:
+            page_hits = sorted(
+                [h for h in text_hits if h["page"] == p],
+                key=lambda h: float(h.get("score", 0.0)),
+                reverse=True,
+            )
+            for hit in page_hits:
+                if used_chars < max_chars:
                     raw_content = hit["content"]
                     excerpt = raw_content[: min(2700, max_chars - used_chars)]
                     if not excerpt:
@@ -292,6 +306,7 @@ class HybridRrfSearcher:
                             "provenance": provenance,
                             "content": excerpt,
                             "score": hit["score"],
+                            "access_groups": hit.get("access_groups", []),
                         }
                     )
                     used_chars += len(excerpt)
@@ -319,6 +334,7 @@ class HybridRrfSearcher:
                             "ocr_text": vhit.get("ocr_text", ""),
                             "content": f"Image extraite (chemin: {vhit['image_path']})",
                             "score": vhit["score"],
+                            "access_groups": vhit.get("access_groups", []),
                         }
                     )
                     added_images += 1

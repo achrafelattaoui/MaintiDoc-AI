@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -373,22 +375,56 @@ class PgVectorStore:
         user_groups: list[str],
         top_k: int = 8,
     ) -> list[dict[str, Any]]:
-        """Search text chunks by full-text search (french + simple) with RBAC pre-filtering."""
+        """Search text chunks by full-text search (french + simple) with RBAC pre-filtering.
+
+        Improvements:
+        - Strip diacritics so accented queries match unaccented PDF tokens (e.g. "capacité" → "capacite").
+        - Detect technical codes (AL-01, DIAG-FC-01, etc.) and boost them via exact ilike match.
+        """
         if not user_groups or not query_text.strip():
             return []
 
+        # --- accent/case normalisation ---
+        def _strip_accents(text: str) -> str:
+            return "".join(
+                c for c in unicodedata.normalize("NFD", text)
+                if unicodedata.category(c) != "Mn"
+            )
+
         clean_query = query_text.strip()
+        norm_query = _strip_accents(clean_query).lower()
+
+        # Detect technical codes in the original query
+        code_pattern = re.compile(
+            r"\b([A-Z]{1,6}-[A-Z]{0,6}-?\d{1,3}|[A-Z]{2,6}-\d{2,3}|B\d{2}|VOL-[A-Z]+)\b",
+            re.IGNORECASE,
+        )
+        codes_found = [m.group(0).upper() for m in code_pattern.finditer(clean_query)]
+
         # Generic natural-language question handling: extract non-stopword tokens for OR fallback
         stop_words = {
             "quel", "quelle", "quels", "quelles", "comment", "pourquoi", "quand", "qui", "que", "quoi", "où", "ou",
             "est", "sont", "le", "la", "les", "un", "une", "des", "du", "de", "d", "l", "en", "a", "au", "aux",
             "par", "pour", "sur", "dans", "avec", "sans", "sous", "ce", "cet", "cette", "ces"
         }
-        tokens = [t.strip("?.,!;:'\"") for t in clean_query.split() if t.strip("?.,!;:'\"")]
-        meaningful = [t for t in tokens if t.lower() not in stop_words]
-        or_query = " OR ".join(meaningful) if meaningful else clean_query
+        # Use the accent-stripped version for FTS token building
+        norm_tokens = [t.strip("?.,!;:'\"") for t in norm_query.split() if t.strip("?.,!;:'\"")]
+        meaningful = [t for t in norm_tokens if t not in stop_words]
+        or_query = " OR ".join(meaningful) if meaningful else norm_query
 
-        sql = """
+        # Build a combined score: FTS on norm_query + bonus for exact code matches
+        code_bonus_sql = ""
+        code_params: dict[str, Any] = {}
+        if codes_found:
+            # Each code adds 5.0 bonus when found verbatim in content (case-insensitive)
+            bonus_parts = []
+            for idx, code in enumerate(codes_found):
+                param_key = f"code_{idx}"
+                bonus_parts.append(f"(CASE WHEN c.content ILIKE %({param_key})s THEN 5.0 ELSE 0.0 END)")
+                code_params[param_key] = f"%{code}%"
+            code_bonus_sql = " + " + " + ".join(bonus_parts)
+
+        sql = f"""
             WITH q AS (
                 SELECT
                     websearch_to_tsquery('french', %(query)s) AS q_fr,
@@ -410,6 +446,7 @@ class PgVectorStore:
                     COALESCE(ts_rank_cd(c.tsv_simple, q.q_simple, 32), 0.0) * 1.5 +
                     COALESCE(ts_rank_cd(c.tsv_fr, q.q_or_fr, 32), 0.0) * 1.0 +
                     COALESCE(ts_rank_cd(c.tsv_simple, q.q_or_simple, 32), 0.0) * 0.8
+                    {code_bonus_sql}
                 ) AS score,
                 c.metadata
             FROM text_chunks c, q
@@ -420,21 +457,21 @@ class PgVectorStore:
                   (q.q_simple != ''::tsquery AND c.tsv_simple @@ q.q_simple) OR
                   (q.q_or_fr != ''::tsquery AND c.tsv_fr @@ q.q_or_fr) OR
                   (q.q_or_simple != ''::tsquery AND c.tsv_simple @@ q.q_or_simple)
+                  {" OR " + " OR ".join(f"c.content ILIKE %(code_{i})s" for i in range(len(codes_found))) if codes_found else ""}
               )
             ORDER BY score DESC
             LIMIT %(top_k)s;
         """
+        params: dict[str, Any] = {
+            "query": norm_query,
+            "or_query": or_query,
+            "user_groups": user_groups,
+            "top_k": top_k,
+            **code_params,
+        }
         with self.get_connection() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    sql,
-                    {
-                        "query": clean_query,
-                        "or_query": or_query,
-                        "user_groups": user_groups,
-                        "top_k": top_k,
-                    },
-                )
+                cur.execute(sql, params)
                 rows = cur.fetchall()
                 results = []
                 for rank, row in enumerate(rows, 1):
@@ -498,3 +535,131 @@ class PgVectorStore:
                     res["score"] = float(res["score"]) if res["score"] is not None else 0.0
                     results.append(res)
                 return results
+
+    def check_image_access(self, image_name: str, user_groups: list[str]) -> bool:
+        """Verify that at least one user group is authorized to access the given image."""
+        if not user_groups or not image_name or "/" in image_name or "\\" in image_name or ".." in image_name:
+            return False
+
+        sql = """
+            SELECT 1
+            FROM image_items i
+            WHERE (i.image_path = %(exact)s OR i.image_path LIKE %(suffix)s)
+              AND i.access_groups && %(user_groups)s::text[]
+            LIMIT 1;
+        """
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    sql,
+                    {
+                        "exact": image_name,
+                        "suffix": f"%/{image_name}",
+                        "user_groups": user_groups,
+                    },
+                )
+                return cur.fetchone() is not None
+
+    def get_document_metadata(self, document_id: str, user_groups: list[str]) -> tuple[str, dict[str, Any] | None]:
+        """Fetch document metadata with RBAC. Returns ('allowed', meta), ('forbidden', None), or ('not_found', None)."""
+        if not document_id:
+            return "not_found", None
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT document_id, title, version, equipment_family, license, access_groups
+                    FROM documents
+                    WHERE document_id = %(doc_id)s
+                    LIMIT 1;
+                    """,
+                    {"doc_id": document_id},
+                )
+                row = cur.fetchone()
+                if not row:
+                    return "not_found", None
+                doc_groups = set(row["access_groups"] or [])
+                if not (doc_groups & set(user_groups or [])):
+                    return "forbidden", None
+                return "allowed", {
+                    "document_id": row["document_id"],
+                    "title": row["title"],
+                    "version": row["version"],
+                    "equipment_family": row["equipment_family"],
+                    "license": row["license"],
+                }
+
+    def get_evidence_detail(
+        self,
+        document_id: str,
+        element_id: str,
+        user_groups: list[str],
+        page: int | None = None,
+    ) -> tuple[str, dict[str, Any] | None]:
+        """Fetch exact text chunk or image item detail with RBAC check."""
+        status, doc_meta = self.get_document_metadata(document_id, user_groups)
+        if status != "allowed":
+            return status, None
+
+        with self.get_connection() as conn:
+            with conn.cursor() as cur:
+                cur.execute(
+                    """
+                    SELECT document_id, page, element_id, element_type, content
+                    FROM text_chunks
+                    WHERE document_id = %(doc_id)s
+                      AND element_id = %(elem_id)s
+                      AND (%(page)s::int IS NULL OR page = %(page)s::int)
+                      AND access_groups && %(user_groups)s::text[]
+                    LIMIT 1;
+                    """,
+                    {
+                        "doc_id": document_id,
+                        "elem_id": element_id,
+                        "page": page,
+                        "user_groups": user_groups,
+                    },
+                )
+                row = cur.fetchone()
+                if row:
+                    return "allowed", {
+                        "document_id": row["document_id"],
+                        "page": int(row["page"]),
+                        "element_id": row["element_id"],
+                        "element_type": row["element_type"],
+                        "excerpt": row["content"],
+                        "image_name": None,
+                        "document": doc_meta,
+                    }
+
+                cur.execute(
+                    """
+                    SELECT document_id, page, element_id, element_type, image_path, ocr_text
+                    FROM image_items
+                    WHERE document_id = %(doc_id)s
+                      AND element_id = %(elem_id)s
+                      AND (%(page)s::int IS NULL OR page = %(page)s::int)
+                      AND access_groups && %(user_groups)s::text[]
+                    LIMIT 1;
+                    """,
+                    {
+                        "doc_id": document_id,
+                        "elem_id": element_id,
+                        "page": page,
+                        "user_groups": user_groups,
+                    },
+                )
+                img_row = cur.fetchone()
+                if img_row:
+                    raw_path = str(img_row["image_path"] or "")
+                    safe_img_name = raw_path.replace("\\", "/").split("/")[-1] if raw_path else None
+                    return "allowed", {
+                        "document_id": img_row["document_id"],
+                        "page": int(img_row["page"]),
+                        "element_id": img_row["element_id"],
+                        "element_type": img_row["element_type"],
+                        "excerpt": img_row["ocr_text"] or "",
+                        "image_name": safe_img_name,
+                        "document": doc_meta,
+                    }
+        return "not_found", None

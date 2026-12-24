@@ -16,6 +16,8 @@ class CitationItem(BaseModel):
     page: int
     element_id: str
     provenance: str
+    excerpt: str = ""
+    element_type: str = "text"
 
 
 class ExecutionMetadata(BaseModel):
@@ -65,6 +67,8 @@ class AgentOutput(BaseModel):
     clarification_question: str | None = None
     proposed_action: TicketDraft | None = None
     created_ticket: dict[str, Any] | None = None
+    thread_id: str | None = None
+    response_id: str | None = None
     metadata: ExecutionMetadata = Field(default_factory=ExecutionMetadata)
 
 

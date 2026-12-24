@@ -1,0 +1,53 @@
+{
+  "dataset_path": "eval\\gold_v2.jsonl",
+  "total_scenarios": 115,
+  "is_valid": true,
+  "errors_count": 0,
+  "errors": [],
+  "warnings_count": 0,
+  "warnings": [],
+  "near_duplicates": [
+    {
+      "qid_a": "Q026",
+      "split_a": "train",
+      "qid_b": "Q101",
+      "split_b": "train",
+      "similarity": 0.8
+    }
+  ],
+  "needs_human_review_count": 3,
+  "needs_human_review_ids": [
+    "Q082",
+    "Q088",
+    "Q090"
+  ],
+  "distributions": {
+    "question_type": {
+      "visual_diagram": 11,
+      "table_lookup": 17,
+      "multi_hop": 9,
+      "alarm_diagnosis": 12,
+      "maintenance_procedure": 10,
+      "factual": 15,
+      "technical_code": 10,
+      "unanswerable": 15,
+      "component": 9,
+      "ambiguous": 7
+    },
+    "split": {
+      "train": 72,
+      "val": 23,
+      "test": 20
+    },
+    "expected_behavior": {
+      "answered": 93,
+      "abstained": 15,
+      "needs_clarification": 7
+    },
+    "modality": {
+      "text": 101,
+      "image": 8,
+      "text_image": 6
+    }
+  }
+}

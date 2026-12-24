@@ -11,12 +11,40 @@ import hashlib
 import hmac
 import json
 import os
+import secrets
 import time
 import uuid
+import warnings
 from typing import Any
 
-# Default server secret key (in production loaded strictly from environment or secret store)
-DEFAULT_APPROVAL_SECRET = os.getenv("MCP_APPROVAL_SECRET", "maintidoc_super_secure_hmac_secret_key_2026")
+_EPHEMERAL_APPROVAL_SECRET: str | None = None
+
+
+def get_approval_secret() -> str:
+    """Resolve HMAC approval secret from environment without hardcoded privileged defaults.
+
+    In production/staging, MCP_APPROVAL_SECRET is mandatory.
+    In development/test, generates a per-process ephemeral CSPRNG secret with warning.
+    """
+    global _EPHEMERAL_APPROVAL_SECRET
+    env_secret = os.getenv("MCP_APPROVAL_SECRET", "").strip()
+    if env_secret:
+        return env_secret
+
+    environment = os.getenv("ENVIRONMENT", "development").strip().lower()
+    if environment in ("production", "staging"):
+        raise RuntimeError(
+            "MCP_APPROVAL_SECRET environment variable is required in production/staging."
+        )
+
+    if _EPHEMERAL_APPROVAL_SECRET is None:
+        _EPHEMERAL_APPROVAL_SECRET = secrets.token_hex(32)
+        warnings.warn(
+            "MCP_APPROVAL_SECRET not set; using ephemeral per-process secret (development only).",
+            RuntimeWarning,
+            stacklevel=2,
+        )
+    return _EPHEMERAL_APPROVAL_SECRET
 
 
 def compute_content_hash(title: str, description: str) -> str:
@@ -42,13 +70,14 @@ def generate_approval_token(
     equipment_id: str,
     title: str,
     description: str,
-    secret_key: str = DEFAULT_APPROVAL_SECRET,
+    secret_key: str | None = None,
     ttl_seconds: int = 300,
 ) -> str:
     """Generate a signed HMAC-SHA256 approval token.
 
     MUST ONLY be called by human validation handler code, NEVER by the LLM.
     """
+    effective_secret = secret_key if secret_key is not None else get_approval_secret()
     content_hash = compute_content_hash(title, description)
     now = int(time.time())
     expires_at = now + ttl_seconds
@@ -65,7 +94,7 @@ def generate_approval_token(
     payload_b64 = base64.urlsafe_b64encode(payload_json.encode("utf-8")).decode("ascii")
 
     sig = hmac.new(
-        secret_key.encode("utf-8"),
+        effective_secret.encode("utf-8"),
         payload_b64.encode("ascii"),
         hashlib.sha256,
     ).hexdigest()
@@ -79,13 +108,14 @@ def verify_approval_token(
     equipment_id: str,
     title: str,
     description: str,
-    secret_key: str = DEFAULT_APPROVAL_SECRET,
+    secret_key: str | None = None,
 ) -> tuple[bool, str, dict[str, Any] | None]:
     """Verify approval token validity, cryptographic signature, expiration, and content binding.
 
     Returns:
         (is_valid, reason, payload_dict)
     """
+    effective_secret = secret_key if secret_key is not None else get_approval_secret()
     if not token or "." not in token:
         return False, "Format de jeton d'approbation invalide (séparateur manquant).", None
 
@@ -97,7 +127,7 @@ def verify_approval_token(
 
     # 1. Verify HMAC-SHA256 signature
     expected_sig = hmac.new(
-        secret_key.encode("utf-8"),
+        effective_secret.encode("utf-8"),
         payload_b64.encode("ascii"),
         hashlib.sha256,
     ).hexdigest()

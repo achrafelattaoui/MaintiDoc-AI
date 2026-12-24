@@ -1,0 +1,33 @@
+{
+  "model_load_seconds": 23.345,
+  "cold_first_query_ms": 59388.56,
+  "warm_queries_total_ms": {
+    "mean_ms": 113103.752,
+    "median_ms": 38490.915,
+    "p95_ms": 274831.696,
+    "p99_ms": 1238304.819
+  },
+  "total_ms": {
+    "mean_ms": 110276.637,
+    "median_ms": 39229.58,
+    "p95_ms": 203988.084,
+    "p99_ms": 1224136.097
+  },
+  "retrieval_ms": {
+    "mean_ms": 1059.695,
+    "median_ms": 899.3,
+    "p95_ms": 2379.95,
+    "p99_ms": 5161.67
+  },
+  "generation_ms": {
+    "mean_ms": 107606.995,
+    "median_ms": 37492.2,
+    "p95_ms": 199826.07,
+    "p99_ms": 1217183.694
+  },
+  "system_resources": {
+    "cpu_physical_cores": 4,
+    "process_rss_mb": 3363.6,
+    "platform": "Windows-10-10.0.26300-SP0"
+  }
+}

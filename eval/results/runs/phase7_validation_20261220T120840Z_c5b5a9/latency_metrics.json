@@ -1,0 +1,23 @@
+{
+  "total_ms": {
+    "mean_ms": 38089.113,
+    "median_ms": 37037.41,
+    "p95_ms": 68786.095,
+    "p99_ms": 85732.456
+  },
+  "retrieval_ms": {
+    "mean_ms": 1234.804,
+    "median_ms": 1244.9,
+    "p95_ms": 2059.88,
+    "p99_ms": 2763.534
+  },
+  "generation_ms": {
+    "mean_ms": 35235.383,
+    "median_ms": 35661.9,
+    "p95_ms": 61662.31,
+    "p99_ms": 74705.356
+  },
+  "timeouts": 0,
+  "process_rss_mb": 2580.0,
+  "platform": "Windows-10-10.0.26300-SP0"
+}
